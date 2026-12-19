@@ -214,10 +214,7 @@
 
       <div class="sub">Google Drive</div>
       <div class="grid">
-        <label>Client ID (OAuth)<input id="gClientId" type="password" autocomplete="off"></label>
-        <label>Client Secret<input id="gClientSecret" type="password" autocomplete="off"></label>
-        <label>Refresh Token<input id="gRefresh" type="password" autocomplete="off"></label>
-        <label>Access Token (opcional, só para teste, dura 1 h)<input id="gAccess" type="password" autocomplete="off"></label>
+        <label>Access Token (dura 1 h)<input id="gAccess" type="password" autocomplete="off"></label>
       </div>
 
       <div class="sub">Groq</div>
@@ -229,9 +226,6 @@
       <div class="sub">TikTok</div>
       <div class="grid">
         <label>Access Token (escopo video.publish)<input id="ttAccess" type="password" autocomplete="off"></label>
-        <label>Client Key (para renovar o token)<input id="ttClientKey" type="password" autocomplete="off"></label>
-        <label>Client Secret<input id="ttClientSecret" type="password" autocomplete="off"></label>
-        <label>Refresh Token<input id="ttRefresh" type="password" autocomplete="off"></label>
       </div>
       <div class="row" style="margin-top:12px">
         <label class="check"><input id="reveal" type="checkbox"> Mostrar chaves</label>
@@ -339,10 +333,10 @@
   const APP = 'autopost-drive-tiktok';
   const CFG_KEY = 'autopost.config.v1', STATE_KEY = 'autopost.state.v2', META_KEY = 'autopost.meta.v1';
   const HIST_KEY = 'autopost.history.v1', LOG_KEY = 'autopost.log.v1', LOCK_KEY = 'autopost.lock.v1', THEME_KEY = 'autopost.theme.v1';
-  const TEXT = ['gClientId','gClientSecret','gRefresh','gAccess','groqKey','groqModel','ttAccess','ttClientKey','ttClientSecret','ttRefresh',
+  const TEXT = ['gAccess','groqKey','groqModel','ttAccess',
     'ttPrivacy','srcFolder','dstFolder','errFolder','capMode','lang','nTags','fixedTags','footer','theme','retries','maxFails','maxMB'];
   const BOOL = ['useWhisper','fallbackName','ttComment','ttDuet','ttStitch','notify'];
-  const SECRET = ['gClientId','gClientSecret','gRefresh','gAccess','groqKey','ttAccess','ttClientKey','ttClientSecret','ttRefresh'];
+  const SECRET = ['gAccess','groqKey','ttAccess'];
   const DEFAULT_TIMES = ['09:00','11:00','15:00','19:00'];
   const DAY_NAMES = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
   const WINDOW_MS = 15 * 60 * 1000;           // posta se a aba abrir até 15 min depois do horário
@@ -368,6 +362,27 @@
   const errMsg = (j, fb) => (j && (j.error_description || (j.error && (j.error.message || (typeof j.error === 'string' ? j.error : ''))) || j.message)) || String(fb);
   const folderId = (v) => { v = (v || '').trim(); const m = v.match(/folders\/([\w-]+)/) || v.match(/[?&]id=([\w-]+)/); return m ? m[1] : v; };
   const proxy = (url) => `${location.origin}/proxy?url=${encodeURIComponent(url)}`;
+  // No app Android (Capacitor) as chamadas ao TikTok saem pelo plugin nativo, sem CORS e sem servidor.
+  const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  const toB64 = (blob) => new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(String(fr.result).split(',')[1] || '');
+    fr.onerror = () => rej(new Error('Falha ao ler o trecho do vídeo'));
+    fr.readAsDataURL(blob);
+  });
+  async function ttFetch(url, { method = 'POST', headers = {}, json, blob } = {}) {
+    if (!NATIVE) {
+      const r = await fetch(proxy(url), { method, headers, body: blob || (json !== undefined ? JSON.stringify(json) : undefined) });
+      return { ok: r.ok, status: r.status, json: () => r.json() };
+    }
+    const http = window.Capacitor.Plugins.CapacitorHttp;
+    const opts = { url, method, headers, responseType: 'json', connectTimeout: 30000, readTimeout: 300000 };
+    if (blob) { opts.data = await toB64(blob); opts.dataType = 'file'; }
+    else if (json !== undefined) opts.data = json;
+    const r = await http.request(opts);
+    const data = typeof r.data === 'string' ? (() => { try { return JSON.parse(r.data); } catch { return {}; } })() : (r.data || {});
+    return { ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => data };
+  }
   const cleanName = (n) => n.replace(/\.[^.]+$/, '').replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim();
   const mkErr = (msg, flags = {}) => Object.assign(new Error(msg), flags);
   const el = (tag, attrs = {}, ...kids) => {
@@ -478,19 +493,8 @@
   // ---------- Google Drive ----------
   async function gToken() {
     const c = readCfg();
-    if (c.gClientId && c.gClientSecret && c.gRefresh) {
-      if (cache.g && cache.gExp > Date.now() + 60000) return cache.g;
-      const r = await fetch('https://oauth2.googleapis.com/token', {
-        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ client_id: c.gClientId, client_secret: c.gClientSecret, refresh_token: c.gRefresh, grant_type: 'refresh_token' }),
-      });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw mkErr('Google: ' + errMsg(j, r.status), { soft: true });
-      cache.g = j.access_token; cache.gExp = Date.now() + (j.expires_in || 3600) * 1000;
-      return cache.g;
-    }
     if (c.gAccess) return c.gAccess;
-    throw mkErr('Google: preencha Client ID, Client Secret e Refresh Token (ou um Access Token).', { soft: true });
+    throw mkErr('Google: preencha o Access Token.', { soft: true });
   }
   async function drive(url, opts = {}) {
     const t = await gToken();
@@ -605,27 +609,13 @@
   // ---------- TikTok ----------
   async function ttToken() {
     const c = readCfg();
-    if (c.ttClientKey && c.ttClientSecret && c.ttRefresh) {
-      if (cache.tt && cache.ttExp > Date.now() + 120000) return cache.tt;
-      const r = await fetch(proxy('https://open.tiktokapis.com/v2/oauth/token/'), {
-        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ client_key: c.ttClientKey, client_secret: c.ttClientSecret, grant_type: 'refresh_token', refresh_token: c.ttRefresh }),
-      });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok || !j.access_token) throw mkErr('TikTok (renovar token): ' + errMsg(j, r.status), { soft: true });
-      cache.tt = j.access_token; cache.ttExp = Date.now() + (j.expires_in || 86400) * 1000;
-      $('ttAccess').value = j.access_token;
-      if (j.refresh_token) $('ttRefresh').value = j.refresh_token;
-      save(false);
-      return j.access_token;
-    }
     if (c.ttAccess) return c.ttAccess;
-    throw mkErr('TikTok: informe o Access Token (ou Client Key, Client Secret e Refresh Token).', { soft: true });
+    throw mkErr('TikTok: informe o Access Token.', { soft: true });
   }
   async function tt(path, token, body) {
-    const r = await fetch(proxy('https://open.tiktokapis.com' + path), {
+    const r = await ttFetch('https://open.tiktokapis.com' + path, {
       method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json; charset=UTF-8' },
-      body: JSON.stringify(body || {}),
+      json: body || {},
     });
     const j = await r.json().catch(() => ({}));
     const code = j.error && j.error.code;
@@ -663,7 +653,7 @@
       if (e.soft || e.noRetry) throw e;
       log('Não consegui consultar os limites da conta: ' + e.message, 'warn');
     }
-    const size = blob.size, CH = 32 * 1024 * 1024;
+    const size = blob.size, CH = (NATIVE ? 10 : 32) * 1024 * 1024;
     const chunk = size <= CH ? size : CH, total = size <= CH ? 1 : Math.floor(size / CH);
     const init = await tt('/v2/post/publish/video/init/', token, {
       post_info: { title, privacy_level: privacy, disable_comment: !$('ttComment').checked, disable_duet: !$('ttDuet').checked, disable_stitch: !$('ttStitch').checked },
@@ -672,9 +662,9 @@
     for (let i = 0; i < total; i++) {
       const start = i * chunk, end = i === total - 1 ? size - 1 : start + chunk - 1;
       setProgress(`Enviando ao TikTok (trecho ${i + 1} de ${total})`, (i / total) * 100);
-      const r = await fetch(proxy(init.upload_url), {
+      const r = await ttFetch(init.upload_url, {
         method: 'PUT', headers: { 'Content-Type': mime || blob.type || 'video/mp4', 'Content-Range': `bytes ${start}-${end}/${size}` },
-        body: blob.slice(start, end + 1),
+        blob: blob.slice(start, end + 1),
       });
       if (!r.ok) throw mkErr(`TikTok: falha no envio do trecho ${i + 1} (HTTP ${r.status})`);
     }
@@ -1041,8 +1031,8 @@
 
   // ---------- início ----------
   TEXT.concat(BOOL).forEach((k) => { $(k).addEventListener('input', autosave); $(k).addEventListener('change', autosave); });
-  ['gClientId','gClientSecret','gRefresh','gAccess'].forEach((k) => $(k).addEventListener('input', () => { cache.g = null; }));
-  ['ttAccess','ttClientKey','ttClientSecret','ttRefresh'].forEach((k) => $(k).addEventListener('input', () => { cache.tt = null; }));
+  ['gAccess'].forEach((k) => $(k).addEventListener('input', () => { cache.g = null; }));
+  ['ttAccess'].forEach((k) => $(k).addEventListener('input', () => { cache.tt = null; }));
   $('reveal').addEventListener('change', (e) => SECRET.forEach((k) => ($(k).type = e.target.checked ? 'text' : 'password')));
   $('addTime').addEventListener('click', () => { times.push('12:00'); renderTimes(); autosave(); });
   $('toggle').addEventListener('click', () => (running ? stopScheduler() : startScheduler()));
@@ -1072,7 +1062,8 @@
   logLines.forEach(drawLog);
   renderHist(); renderQueue(); renderStats(); renderSlots(); setUi();
 
-  if (location.protocol === 'file:') banner('Esta página foi aberta direto do arquivo. Rode "node server.js" e acesse http://localhost:3000 para postar no TikTok.');
+  if (NATIVE) { /* app Android: não precisa do server.js */ }
+  else if (location.protocol === 'file:') banner('Esta página foi aberta direto do arquivo. Rode "node server.js" e acesse http://localhost:3000 para postar no TikTok.');
   else fetch('/ping').then((r) => { if (!r.ok) throw 0; }).catch(() => banner('Não encontrei o servidor local (server.js). Sem ele, a conexão com o TikTok falha.'));
   if (!logLines.length) log('Pronto. Preencha as chaves em Configurações e clique em "Testar conexões".');
   setInterval(() => { renderSlots(); renderStats(); updateNext(); }, 60000);

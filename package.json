@@ -2,7 +2,18 @@
   "name": "autopost-drive-tiktok",
   "version": "2.0.0",
   "description": "Posta vídeos de uma pasta do Google Drive no TikTok em horários fixos, com legendas do Groq",
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js",
+    "prepare:www": "node -e \"require('fs').mkdirSync('www',{recursive:true});require('fs').copyFileSync('index.html','www/index.html')\"",
+    "android:sync": "npm run prepare:www && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  },
+  "engines": { "node": ">=20" },
   "license": "MIT"
 }

@@ -35,14 +35,12 @@ sai criptografado (AES-256-GCM). Não há como recuperar a senha.
 ## Credenciais
 
 **Google Drive** (precisa de OAuth, chave de API simples não consegue mover arquivos)
-- Google Cloud Console: crie um projeto, ative a Google Drive API e crie um OAuth Client ID.
-- Em https://developers.google.com/oauthplayground, na engrenagem marque "Use your own OAuth credentials",
-  informe Client ID e Secret, autorize o escopo `https://www.googleapis.com/auth/drive` e copie o Refresh Token.
+- Em https://developers.google.com/oauthplayground, autorize o escopo `https://www.googleapis.com/auth/drive` e copie o Access Token (dura 1 h).
 
 **Groq:** chave em https://console.groq.com/keys
 
 **TikTok:** app em https://developers.tiktok.com com o produto Content Posting API e o escopo `video.publish`.
-O Access Token dura 24 h. Preencha também Client Key, Client Secret e Refresh Token para a página renovar sozinha.
+O Access Token dura 24 h; depois disso é preciso colar um novo.
 Enquanto o app não for auditado pelo TikTok, os posts só podem ser privados ("Só eu").
 
 ## Observações
@@ -50,3 +48,13 @@ Enquanto o app não for auditado pelo TikTok, os posts só podem ser privados ("
 - Se a aba abrir até 15 minutos depois de um horário, o post daquele horário ainda é feito. Depois disso o horário é pulado.
 - A transcrição por Whisper só roda em vídeos de até 25 MB. Nos maiores, o Groq usa apenas o nome do arquivo.
 - Formatos aceitos: MP4, MOV e WebM. Vídeos grandes são baixados para a memória do navegador, por isso o limite padrão de 500 MB.
+
+## Gerar o APK (GitHub Actions)
+
+1. Crie um repositório no GitHub e envie todos estes arquivos (inclusive a pasta `.github`).
+2. Abra a aba **Actions**. O workflow "Gerar APK" roda sozinho a cada push na `main`; também dá para rodar com **Run workflow**.
+3. Quando terminar (uns 5 a 8 minutos), abra a execução e baixe o artefato **AutoPost-apk**. Dentro do zip está o `app-debug.apk`.
+4. No celular, permita instalar apps de fonte desconhecida e instale o APK.
+
+No app Android o `server.js` não é necessário: as chamadas ao TikTok saem pelo plugin nativo, em trechos de 10 MB.
+Mantenha o app aberto e a tela ligada nos horários dos posts (o app já pede isso ao Android).
