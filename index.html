@@ -1,0 +1,1082 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoPost Drive para TikTok</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* Layout: painel de operação em uma coluna, abas no topo, cartões por assunto */
+  :root {
+    --bg: #f1f3f0; --surface: #ffffff; --ink: #14201c; --muted: #5b6b64; --line: #d5dcd7;
+    --accent: #0f766e; --accent-ink: #ffffff; --warn: #b45309; --bad: #b42318; --good: #15803d;
+    --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0e1412; --surface: #161e1b; --ink: #e5ece8; --muted: #93a59c; --line: #28332f;
+      --accent: #4fd1b5; --accent-ink: #06201a; --warn: #f0a548; --bad: #f47a6d; --good: #5fd08a;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0e1412; --surface: #161e1b; --ink: #e5ece8; --muted: #93a59c; --line: #28332f;
+    --accent: #4fd1b5; --accent-ink: #06201a; --warn: #f0a548; --bad: #f47a6d; --good: #5fd08a;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--font);
+    padding-block: 22px 56px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .wrap { max-width: 920px; margin: 0 auto; display: grid; gap: 16px; }
+  header { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: flex-end; justify-content: space-between; }
+  h1 { margin: 0; font-size: 1.55rem; letter-spacing: -0.01em; text-wrap: balance; }
+  header p { margin: 4px 0 0; color: var(--muted); max-width: 54ch; font-size: .92rem; }
+  .status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: .9rem; }
+  .pill { padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line); background: var(--surface); font-weight: 500; }
+  .pill.on { color: var(--good); border-color: var(--good); }
+  .pill.off { color: var(--muted); }
+  .pill.busy { color: var(--accent); border-color: var(--accent); }
+
+  .tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--line); }
+  .tab { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 9px 14px; color: var(--muted); white-space: nowrap; }
+  .tab:hover { color: var(--ink); border-color: transparent; border-bottom-color: var(--line); }
+  .tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+  .panel { display: grid; gap: 16px; }
+  .panel[hidden] { display: none; }
+
+  section { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  section h2 { margin: 0 0 4px; font-size: 1.02rem; }
+  section > p.hint { margin: 0 0 14px; color: var(--muted); font-size: .88rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px 16px; }
+  .grid > * { min-width: 0; }
+  label { display: grid; gap: 4px; font-size: .82rem; font-weight: 500; color: var(--muted); }
+  input, select, textarea {
+    font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 6px; padding: 8px 10px; width: 100%; min-width: 0;
+  }
+  textarea { resize: vertical; min-height: 64px; }
+  input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 1px;
+  }
+  .check { display: flex; align-items: center; gap: 8px; font-size: .9rem; color: var(--ink); font-weight: 400; }
+  .check input { width: auto; }
+  .sub { margin: 18px 0 8px; font-size: .76rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .sub:first-of-type { margin-top: 0; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button {
+    font: inherit; font-weight: 500; cursor: pointer; padding: 8px 14px; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  button.danger { color: var(--bad); }
+  button.small { padding: 5px 10px; font-size: .85rem; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .note { font-size: .85rem; color: var(--muted); }
+  .note strong { color: var(--warn); font-weight: 600; }
+  .banner { border: 1px solid var(--warn); color: var(--warn); border-radius: 8px; padding: 10px 14px; background: var(--surface); font-size: .9rem; }
+
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+  .stat .k { font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .stat .v { font-size: 1.6rem; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
+  .stat .s { font-size: .82rem; color: var(--muted); overflow-wrap: anywhere; }
+  .stat.low .v { color: var(--warn); }
+
+  .slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .slot { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
+  .slot .h { font: 500 1.15rem var(--mono); }
+  .slot .n { font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
+  .chip { display: inline-block; width: fit-content; font-size: .78rem; font-weight: 600; padding: 1px 8px; border-radius: 99px; border: 1px solid currentColor; }
+  .chip.ok { color: var(--good); } .chip.err { color: var(--bad); } .chip.warn { color: var(--warn); }
+  .chip.run { color: var(--accent); } .chip.mute { color: var(--muted); }
+
+  .prog { display: grid; gap: 4px; }
+  .prog[hidden] { display: none; }
+  .bar { height: 8px; border-radius: 99px; background: var(--bg); border: 1px solid var(--line); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+
+  .times, .days { display: flex; flex-wrap: wrap; gap: 8px; }
+  .time { display: flex; gap: 4px; align-items: center; }
+  .time input { width: 7.5em; font-family: var(--mono); }
+  .days label { display: flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 400; font-size: .9rem; border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
+  .days input { width: auto; }
+
+  .list { display: grid; gap: 10px; }
+  .item { border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: grid; gap: 8px; min-width: 0; }
+  .item .top { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+  .item .name { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+  .item .meta { color: var(--muted); font-size: .82rem; }
+  .item .cap { font-size: .9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .item.skipped { opacity: .65; }
+  .empty { color: var(--muted); padding: 14px 4px; }
+
+  #log {
+    font: 12.5px/1.55 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+    padding: 10px; height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  #log .ok { color: var(--good); } #log .err { color: var(--bad); } #log .warn { color: var(--warn); }
+  #log .t { color: var(--muted); }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>AutoPost Drive para TikTok</h1>
+      <p>Pega o vídeo mais antigo da pasta do Drive, o Groq escreve legenda e hashtags, posta no TikTok e move o arquivo para a pasta de postados.</p>
+    </div>
+    <div class="status">
+      <span id="pill" class="pill off">Agendador parado</span>
+      <span id="next" class="note"></span>
+      <button id="themeBtn" class="small" type="button">Tema: automático</button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" role="alert" hidden></div>
+
+  <div class="tabs" role="tablist" aria-label="Seções">
+    <button class="tab" role="tab" id="t-painel" data-tab="painel" aria-selected="true" aria-controls="p-painel" type="button">Painel</button>
+    <button class="tab" role="tab" id="t-fila" data-tab="fila" aria-selected="false" aria-controls="p-fila" type="button">Fila</button>
+    <button class="tab" role="tab" id="t-historico" data-tab="historico" aria-selected="false" aria-controls="p-historico" type="button">Histórico</button>
+    <button class="tab" role="tab" id="t-config" data-tab="config" aria-selected="false" aria-controls="p-config" type="button">Configurações</button>
+  </div>
+
+  <!-- ========== PAINEL ========== -->
+  <div class="panel" id="p-painel" role="tabpanel" aria-labelledby="t-painel">
+    <div class="stats" id="stats"></div>
+
+    <section>
+      <h2>Agenda de hoje</h2>
+      <p class="hint" id="slotsHint">Um vídeo por horário.</p>
+      <div class="slots" id="slots"></div>
+    </section>
+
+    <section>
+      <h2>Controle</h2>
+      <p class="hint">Mantenha esta aba aberta. O agendador roda neste navegador.</p>
+      <div class="row">
+        <button id="toggle" class="primary" type="button">Iniciar agendador</button>
+        <button id="postNow" type="button">Postar agora</button>
+        <button id="testAll" type="button">Testar conexões</button>
+      </div>
+      <div class="prog" id="prog" hidden style="margin-top:14px">
+        <span class="note" id="progLabel"></span>
+        <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="progBar"><i id="progFill"></i></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Registro</h2>
+      <div id="log" aria-live="polite"></div>
+      <div class="row" style="margin-top:10px"><button id="clearLog" class="small" type="button">Limpar registro</button></div>
+    </section>
+  </div>
+
+  <!-- ========== FILA ========== -->
+  <div class="panel" id="p-fila" role="tabpanel" aria-labelledby="t-fila" hidden>
+    <section>
+      <h2>Fila da pasta de origem</h2>
+      <p class="hint">O primeiro item é o próximo a ser postado. Você pode escrever a legenda antes, subir um vídeo para o topo ou ignorá-lo.</p>
+      <div class="row">
+        <button id="refreshQueue" class="primary small" type="button">Atualizar lista</button>
+        <span class="note" id="queueInfo"></span>
+      </div>
+    </section>
+    <div class="list" id="queue"></div>
+  </div>
+
+  <!-- ========== HISTÓRICO ========== -->
+  <div class="panel" id="p-historico" role="tabpanel" aria-labelledby="t-historico" hidden>
+    <section>
+      <h2>Histórico de postagens</h2>
+      <p class="hint">Guarda as últimas 500 tentativas neste navegador.</p>
+      <div class="row">
+        <button id="csv" class="small" type="button">Baixar CSV</button>
+        <button id="wipeHist" class="small danger" type="button">Limpar histórico</button>
+      </div>
+    </section>
+    <div class="list" id="hist"></div>
+  </div>
+
+  <!-- ========== CONFIGURAÇÕES ========== -->
+  <div class="panel" id="p-config" role="tabpanel" aria-labelledby="t-config" hidden>
+    <section>
+      <h2>Chaves e credenciais</h2>
+      <p class="hint">Tudo é digitado aqui e salvo só no localStorage deste navegador. Nada de arquivo .env.</p>
+
+      <div class="sub">Google Drive</div>
+      <div class="grid">
+        <label>Client ID (OAuth)<input id="gClientId" type="password" autocomplete="off"></label>
+        <label>Client Secret<input id="gClientSecret" type="password" autocomplete="off"></label>
+        <label>Refresh Token<input id="gRefresh" type="password" autocomplete="off"></label>
+        <label>Access Token (opcional, só para teste, dura 1 h)<input id="gAccess" type="password" autocomplete="off"></label>
+      </div>
+
+      <div class="sub">Groq</div>
+      <div class="grid">
+        <label>API Key do Groq<input id="groqKey" type="password" autocomplete="off" placeholder="gsk_..."></label>
+        <label>Modelo de texto<input id="groqModel" type="text" value="llama-3.3-70b-versatile"></label>
+      </div>
+
+      <div class="sub">TikTok</div>
+      <div class="grid">
+        <label>Access Token (escopo video.publish)<input id="ttAccess" type="password" autocomplete="off"></label>
+        <label>Client Key (para renovar o token)<input id="ttClientKey" type="password" autocomplete="off"></label>
+        <label>Client Secret<input id="ttClientSecret" type="password" autocomplete="off"></label>
+        <label>Refresh Token<input id="ttRefresh" type="password" autocomplete="off"></label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <label class="check"><input id="reveal" type="checkbox"> Mostrar chaves</label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Pastas do Drive</h2>
+      <p class="hint">Cole o ID ou o link completo da pasta.</p>
+      <div class="grid">
+        <label>Origem (vídeos a postar)<input id="srcFolder" type="text" placeholder="https://drive.google.com/drive/folders/..."></label>
+        <label>Destino (já postados)<input id="dstFolder" type="text" placeholder="https://drive.google.com/drive/folders/..."></label>
+        <label>Erros (opcional, vídeos que falham várias vezes)<input id="errFolder" type="text" placeholder="https://drive.google.com/drive/folders/..."></label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Legenda e hashtags</h2>
+      <p class="hint">O Groq recebe o nome do arquivo e, se ativado, a transcrição do áudio.</p>
+      <div class="grid">
+        <label>Como gerar a legenda
+          <select id="capMode">
+            <option value="ia">Groq escreve legenda e hashtags</option>
+            <option value="nome">Usar só o nome do arquivo</option>
+          </select>
+        </label>
+        <label>Idioma<input id="lang" type="text" value="português do Brasil"></label>
+        <label>Hashtags geradas pelo Groq<input id="nTags" type="number" min="1" max="15" value="5"></label>
+        <label>Hashtags fixas (sempre no fim)<input id="fixedTags" type="text" placeholder="#fyp #paravoce"></label>
+        <label>Texto fixo depois da legenda<input id="footer" type="text" placeholder="Siga para mais!"></label>
+      </div>
+      <label style="margin-top:12px">Tema e tom do canal (opcional)
+        <textarea id="theme" placeholder="Ex.: dicas rápidas de tecnologia, tom descontraído, sem emojis em excesso"></textarea>
+      </label>
+      <div class="row" style="margin-top:12px">
+        <label class="check"><input id="useWhisper" type="checkbox" checked> Transcrever o áudio com Whisper (vídeos até 25 MB)</label>
+        <label class="check"><input id="fallbackName" type="checkbox" checked> Se o Groq falhar, postar com o nome do arquivo</label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Horários e dias</h2>
+      <p class="hint">Um vídeo por horário, não importa quantos existam na pasta. Fuso do navegador.</p>
+      <div id="times" class="times"></div>
+      <div class="row" style="margin-top:10px"><button id="addTime" class="small" type="button">Adicionar horário</button></div>
+      <div class="sub">Dias da semana</div>
+      <div id="days" class="days"></div>
+    </section>
+
+    <section>
+      <h2>Postagem</h2>
+      <div class="grid">
+        <label>Privacidade do post
+          <select id="ttPrivacy">
+            <option value="SELF_ONLY">Só eu (obrigatório em apps sem auditoria)</option>
+            <option value="MUTUAL_FOLLOW_FRIENDS">Amigos</option>
+            <option value="FOLLOWER_OF_CREATOR">Seguidores</option>
+            <option value="PUBLIC_TO_EVERYONE">Público</option>
+          </select>
+        </label>
+        <label>Tentativas extras em caso de falha<input id="retries" type="number" min="0" max="5" value="2"></label>
+        <label>Falhas até mandar o vídeo para a pasta de erros<input id="maxFails" type="number" min="1" max="10" value="3"></label>
+        <label>Tamanho máximo do vídeo (MB)<input id="maxMB" type="number" min="10" max="4000" value="500"></label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <label class="check"><input id="ttComment" type="checkbox" checked> Permitir comentários</label>
+        <label class="check"><input id="ttDuet" type="checkbox" checked> Permitir dueto</label>
+        <label class="check"><input id="ttStitch" type="checkbox" checked> Permitir stitch</label>
+        <label class="check"><input id="notify" type="checkbox"> Avisar no navegador</label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Backup</h2>
+      <p class="hint">Exporte e importe todas as configurações. Com senha, o arquivo sai criptografado (AES-256).</p>
+      <div class="grid">
+        <label>Senha do backup (opcional)<input id="bkPass" type="password" autocomplete="new-password"></label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <label class="check"><input id="bkHist" type="checkbox"> Incluir histórico e legendas da fila</label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button id="save" type="button">Salvar</button>
+        <button id="export" type="button">Exportar</button>
+        <button id="import" type="button">Importar</button>
+        <button id="wipe" class="danger" type="button">Apagar tudo</button>
+        <input id="file" type="file" accept="application/json,.json" hidden>
+      </div>
+      <p class="note" id="msg" role="status" style="margin:10px 0 0"></p>
+      <p class="note">Sem senha, o arquivo exportado tem suas chaves em texto puro. Guarde em local seguro.</p>
+    </section>
+
+    <section>
+      <h2>Antes de usar</h2>
+      <p class="note" style="margin:0 0 6px">O TikTok só aceita posts públicos de apps auditados. Enquanto o app não for aprovado, todo vídeo sai como <strong>Só eu</strong>.</p>
+      <p class="note" style="margin:0">Abra esta página pelo servidor (<code>node server.js</code>), que repassa as chamadas ao TikTok. Abrir o arquivo direto no navegador não permite postar.</p>
+    </section>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const APP = 'autopost-drive-tiktok';
+  const CFG_KEY = 'autopost.config.v1', STATE_KEY = 'autopost.state.v2', META_KEY = 'autopost.meta.v1';
+  const HIST_KEY = 'autopost.history.v1', LOG_KEY = 'autopost.log.v1', LOCK_KEY = 'autopost.lock.v1', THEME_KEY = 'autopost.theme.v1';
+  const TEXT = ['gClientId','gClientSecret','gRefresh','gAccess','groqKey','groqModel','ttAccess','ttClientKey','ttClientSecret','ttRefresh',
+    'ttPrivacy','srcFolder','dstFolder','errFolder','capMode','lang','nTags','fixedTags','footer','theme','retries','maxFails','maxMB'];
+  const BOOL = ['useWhisper','fallbackName','ttComment','ttDuet','ttStitch','notify'];
+  const SECRET = ['gClientId','gClientSecret','gRefresh','gAccess','groqKey','ttAccess','ttClientKey','ttClientSecret','ttRefresh'];
+  const DEFAULT_TIMES = ['09:00','11:00','15:00','19:00'];
+  const DAY_NAMES = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+  const WINDOW_MS = 15 * 60 * 1000;           // posta se a aba abrir até 15 min depois do horário
+  const VIDEO_OK = /^video\/(mp4|quicktime|webm)$/;
+  const SOFT = new Set(['access_token_invalid','scope_not_authorized','rate_limit_exceeded','spam_risk_too_many_posts',
+    'spam_risk_user_banned_from_posting','reached_active_user_cap','unaudited_client_can_only_post_to_private_accounts',
+    'user_banned_from_posting','token_not_authorized_for_specified_user']);
+  const TAB_ID = Math.random().toString(36).slice(2);
+
+  let times = [...DEFAULT_TIMES], days = [0,1,2,3,4,5,6];
+  let running = false, busy = false, timer = null, wakeLock = null, lastRefresh = 0;
+  let queueCache = null;                       // { files, unsupported, at }
+  const cache = { g: null, gExp: 0, tt: null, ttExp: 0 };
+
+  // ---------- utilidades ----------
+  const lsGet = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const dayKey = (d = new Date()) => d.toLocaleDateString('sv-SE');
+  const fmtMB = (b) => (b / 1048576).toFixed(1) + ' MB';
+  const fmtDate = (iso) => { try { return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }); } catch { return iso; } };
+  const num = (k, def) => { const v = parseInt($(k).value, 10); return Number.isFinite(v) ? v : def; };
+  const errMsg = (j, fb) => (j && (j.error_description || (j.error && (j.error.message || (typeof j.error === 'string' ? j.error : ''))) || j.message)) || String(fb);
+  const folderId = (v) => { v = (v || '').trim(); const m = v.match(/folders\/([\w-]+)/) || v.match(/[?&]id=([\w-]+)/); return m ? m[1] : v; };
+  const proxy = (url) => `${location.origin}/proxy?url=${encodeURIComponent(url)}`;
+  const cleanName = (n) => n.replace(/\.[^.]+$/, '').replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const mkErr = (msg, flags = {}) => Object.assign(new Error(msg), flags);
+  const el = (tag, attrs = {}, ...kids) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') e.className = v;
+      else if (k === 'text') e.textContent = v;
+      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+      else if (v !== false && v !== null && v !== undefined) e.setAttribute(k, v === true ? '' : v);
+    }
+    kids.flat().forEach((c) => e.append(c));
+    return e;
+  };
+  function saveFile(name, text, type) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  function armButton(btn, label, fn) {          // confirmação em dois cliques, sem confirm()
+    const orig = btn.textContent;
+    btn.addEventListener('click', () => {
+      if (btn.dataset.sure !== '1') {
+        btn.dataset.sure = '1'; btn.textContent = 'Clique de novo para confirmar';
+        setTimeout(() => { btn.dataset.sure = ''; btn.textContent = orig; }, 4000); return;
+      }
+      btn.dataset.sure = ''; btn.textContent = orig; fn();
+    });
+  }
+
+  // ---------- estado salvo ----------
+  const getState = () => lsGet(STATE_KEY) || { slots: {} };
+  const setState = (s) => { Object.keys(s.slots).sort().slice(0, -60).forEach((k) => delete s.slots[k]); lsSet(STATE_KEY, s); };
+  const getMeta = () => Object.assign({ captions: {}, prio: [], skip: [], fails: {}, posted: {} }, lsGet(META_KEY) || {});
+  const setMeta = (m) => lsSet(META_KEY, m);
+  const getHist = () => lsGet(HIST_KEY) || [];
+  const addHist = (e) => { const h = getHist(); h.unshift(e); lsSet(HIST_KEY, h.slice(0, 500)); renderHist(); renderStats(); };
+
+  // ---------- registro e avisos ----------
+  const logLines = lsGet(LOG_KEY) || [];
+  function drawLog(l) {
+    const d = el('div', {}, el('span', { class: 't', text: l.t + ' ' }), el('span', { class: l.c || '', text: l.m }));
+    const box = $('log'); box.appendChild(d);
+    while (box.children.length > 250) box.removeChild(box.firstChild);
+    box.scrollTop = box.scrollHeight;
+  }
+  function log(m, c = '') {
+    const l = { t: new Date().toLocaleTimeString('pt-BR'), m, c };
+    logLines.push(l); if (logLines.length > 150) logLines.shift();
+    lsSet(LOG_KEY, logLines); drawLog(l);
+  }
+  const say = (t) => { $('msg').textContent = t; };
+  function notify(title, body) {
+    if (!$('notify').checked || !('Notification' in window) || Notification.permission !== 'granted') return;
+    try { new Notification(title, { body }); } catch { /* ignorar */ }
+  }
+  function setProgress(label, pct) {
+    if (label === null) { $('prog').hidden = true; return; }
+    $('prog').hidden = false; $('progLabel').textContent = label;
+    $('progFill').style.width = Math.max(0, Math.min(100, pct || 0)) + '%';
+    $('progBar').setAttribute('aria-valuenow', Math.round(pct || 0));
+  }
+  function banner(text) { $('banner').hidden = !text; $('banner').textContent = text || ''; }
+
+  // ---------- configuração ----------
+  const readCfg = () => {
+    const c = {};
+    TEXT.forEach((k) => (c[k] = $(k).value.trim()));
+    BOOL.forEach((k) => (c[k] = $(k).checked));
+    c.times = [...times]; c.days = [...days];
+    return c;
+  };
+  function applyCfg(c) {
+    TEXT.forEach((k) => { if (c[k] !== undefined) $(k).value = c[k]; });
+    BOOL.forEach((k) => { if (c[k] !== undefined) $(k).checked = !!c[k]; });
+    if (Array.isArray(c.times) && c.times.length) times = c.times.filter((t) => /^\d{2}:\d{2}$/.test(t));
+    if (Array.isArray(c.days)) days = c.days.filter((d) => d >= 0 && d <= 6);
+    renderTimes(); renderDays();
+  }
+  let saveT;
+  const save = (flash) => {
+    const ok = lsSet(CFG_KEY, readCfg());
+    if (flash) say(ok ? 'Salvo no localStorage.' : 'Não foi possível salvar: o navegador bloqueou o localStorage.');
+  };
+  const autosave = () => { clearTimeout(saveT); saveT = setTimeout(() => { save(false); renderStats(); renderSlots(); updateNext(); }, 300); };
+
+  function renderTimes() {
+    const box = $('times'); box.innerHTML = '';
+    times.sort();
+    times.forEach((t, i) => {
+      const inp = el('input', { type: 'time', value: t, id: 'time' + i, 'aria-label': 'Horário ' + (i + 1) });
+      inp.addEventListener('change', () => { if (inp.value) { times[i] = inp.value; renderTimes(); autosave(); } });
+      const del = el('button', { type: 'button', class: 'small', text: 'Remover', 'aria-label': 'Remover horário ' + t,
+        onclick: () => { times.splice(i, 1); renderTimes(); autosave(); } });
+      box.appendChild(el('div', { class: 'time' }, inp, del));
+    });
+  }
+  function renderDays() {
+    const box = $('days'); box.innerHTML = '';
+    DAY_NAMES.forEach((n, d) => {
+      const cb = el('input', { type: 'checkbox', id: 'day' + d });
+      cb.checked = days.includes(d);
+      cb.addEventListener('change', () => { days = cb.checked ? [...new Set([...days, d])] : days.filter((x) => x !== d); autosave(); });
+      box.appendChild(el('label', {}, cb, n));
+    });
+  }
+
+  // ---------- Google Drive ----------
+  async function gToken() {
+    const c = readCfg();
+    if (c.gClientId && c.gClientSecret && c.gRefresh) {
+      if (cache.g && cache.gExp > Date.now() + 60000) return cache.g;
+      const r = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_id: c.gClientId, client_secret: c.gClientSecret, refresh_token: c.gRefresh, grant_type: 'refresh_token' }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw mkErr('Google: ' + errMsg(j, r.status), { soft: true });
+      cache.g = j.access_token; cache.gExp = Date.now() + (j.expires_in || 3600) * 1000;
+      return cache.g;
+    }
+    if (c.gAccess) return c.gAccess;
+    throw mkErr('Google: preencha Client ID, Client Secret e Refresh Token (ou um Access Token).', { soft: true });
+  }
+  async function drive(url, opts = {}) {
+    const t = await gToken();
+    const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + t } });
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      throw mkErr('Drive: ' + errMsg(j, r.status), { soft: r.status === 401 || r.status === 403 });
+    }
+    return r;
+  }
+  async function listVideos() {
+    const src = folderId($('srcFolder').value);
+    if (!src) throw mkErr('Informe a pasta de origem.', { soft: true });
+    const q = `'${src}' in parents and mimeType contains 'video/' and trashed=false`;
+    const base = 'https://www.googleapis.com/drive/v3/files?q=' + encodeURIComponent(q) +
+      '&orderBy=createdTime&pageSize=200&fields=nextPageToken,files(id,name,size,mimeType,createdTime)&supportsAllDrives=true&includeItemsFromAllDrives=true';
+    let all = [], token = '';
+    do {
+      const j = await (await drive(base + (token ? '&pageToken=' + encodeURIComponent(token) : ''))).json();
+      all = all.concat(j.files || []); token = j.nextPageToken || '';
+    } while (token);
+    const files = all.filter((f) => VIDEO_OK.test(f.mimeType));
+    return { files, unsupported: all.length - files.length };
+  }
+  async function download(f) {
+    const r = await drive(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media&supportsAllDrives=true`);
+    const total = +f.size || +r.headers.get('content-length') || 0;
+    if (!r.body || !r.body.getReader) return await r.blob();
+    const rd = r.body.getReader(), parts = []; let got = 0;
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      parts.push(value); got += value.length;
+      if (total) setProgress(`Baixando ${f.name} (${fmtMB(got)} de ${fmtMB(total)})`, (got / total) * 100);
+    }
+    return new Blob(parts, { type: f.mimeType });
+  }
+  async function moveFile(f, to) {
+    const src = folderId($('srcFolder').value), dst = folderId(to || $('dstFolder').value);
+    if (!dst) throw mkErr('Informe a pasta de destino.', { soft: true });
+    await drive(`https://www.googleapis.com/drive/v3/files/${f.id}?addParents=${dst}&removeParents=${src}&supportsAllDrives=true`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+  }
+
+  // ---------- Groq e legenda ----------
+  async function groq(path, opts) {
+    const key = $('groqKey').value.trim();
+    if (!key) throw mkErr('Groq: informe a API Key.', { soft: true });
+    const r = await fetch('https://api.groq.com/openai/v1' + path, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + key } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw mkErr('Groq: ' + errMsg(j, r.status), { soft: r.status === 401 });
+    return j;
+  }
+  async function transcribe(blob, name) {
+    const fd = new FormData();
+    fd.append('file', blob, name); fd.append('model', 'whisper-large-v3-turbo'); fd.append('response_format', 'json');
+    return (await groq('/audio/transcriptions', { method: 'POST', body: fd })).text || '';
+  }
+  async function aiCaption(base, transcript) {
+    const c = readCfg();
+    const n = Math.min(15, Math.max(1, parseInt(c.nTags, 10) || 5));
+    const prompt =
+      `Escreva a legenda de um vídeo curto para TikTok em ${c.lang || 'português do Brasil'}.\n` +
+      (c.theme ? `Tema e tom do canal: ${c.theme}\n` : '') +
+      `Nome do arquivo: ${base}\n` +
+      (transcript ? `Transcrição do áudio: ${transcript.slice(0, 4000)}\n` : '') +
+      `Regras: legenda de até 150 caracteres, gancho no início, sem hashtags dentro da legenda, sem inventar fatos que não apareçam nos dados. ` +
+      `Gere exatamente ${n} hashtags relevantes, sem o símbolo #. ` +
+      `Responda só com JSON no formato {"legenda": "...", "hashtags": ["...", "..."]}.`;
+    const j = await groq('/chat/completions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: c.groqModel || 'llama-3.3-70b-versatile', temperature: 0.7, response_format: { type: 'json_object' },
+        messages: [{ role: 'system', content: 'Você é social media e escreve legendas curtas e naturais.' }, { role: 'user', content: prompt }],
+      }),
+    });
+    const out = JSON.parse(j.choices[0].message.content);
+    const tags = (out.hashtags || []).map((t) => String(t).replace(/[^\p{L}\p{N}_]/gu, '')).filter(Boolean).map((t) => '#' + t);
+    return { legenda: String(out.legenda || base).trim(), tags };
+  }
+  function compose(legenda, tags) {
+    const c = readCfg();
+    const fixed = (c.fixedTags || '').split(/[\s,]+/).filter(Boolean).map((t) => (t.startsWith('#') ? t : '#' + t));
+    const seen = new Set(), all = [];
+    [...tags, ...fixed].forEach((t) => { const k = t.toLowerCase(); if (!seen.has(k)) { seen.add(k); all.push(t); } });
+    const tail = all.join(' ');
+    let head = [legenda, c.footer].filter(Boolean).join(' ');
+    const room = 2200 - tail.length - 1;
+    if (head.length > room) head = head.slice(0, Math.max(0, room)).trim();
+    return [head, tail].filter(Boolean).join(' ');
+  }
+  async function buildCaption(name, blob) {
+    const c = readCfg(), base = cleanName(name);
+    if (c.capMode === 'nome') return compose(base, []);
+    try {
+      let transcript = '';
+      if (c.useWhisper && blob && blob.size <= 25 * 1048576) {
+        try { setProgress('Transcrevendo o áudio...', 100); transcript = await transcribe(blob, name); log('Áudio transcrito.'); }
+        catch (e) { log('Transcrição ignorada: ' + e.message, 'warn'); }
+      }
+      setProgress('Gerando legenda no Groq...', 100);
+      const o = await aiCaption(base, transcript);
+      return compose(o.legenda, o.tags);
+    } catch (e) {
+      if (!c.fallbackName) throw e;
+      log('Groq falhou, usando o nome do arquivo: ' + e.message, 'warn');
+      return compose(base, []);
+    }
+  }
+
+  // ---------- TikTok ----------
+  async function ttToken() {
+    const c = readCfg();
+    if (c.ttClientKey && c.ttClientSecret && c.ttRefresh) {
+      if (cache.tt && cache.ttExp > Date.now() + 120000) return cache.tt;
+      const r = await fetch(proxy('https://open.tiktokapis.com/v2/oauth/token/'), {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_key: c.ttClientKey, client_secret: c.ttClientSecret, grant_type: 'refresh_token', refresh_token: c.ttRefresh }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.access_token) throw mkErr('TikTok (renovar token): ' + errMsg(j, r.status), { soft: true });
+      cache.tt = j.access_token; cache.ttExp = Date.now() + (j.expires_in || 86400) * 1000;
+      $('ttAccess').value = j.access_token;
+      if (j.refresh_token) $('ttRefresh').value = j.refresh_token;
+      save(false);
+      return j.access_token;
+    }
+    if (c.ttAccess) return c.ttAccess;
+    throw mkErr('TikTok: informe o Access Token (ou Client Key, Client Secret e Refresh Token).', { soft: true });
+  }
+  async function tt(path, token, body) {
+    const r = await fetch(proxy('https://open.tiktokapis.com' + path), {
+      method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json; charset=UTF-8' },
+      body: JSON.stringify(body || {}),
+    });
+    const j = await r.json().catch(() => ({}));
+    const code = j.error && j.error.code;
+    if (!r.ok || (code && code !== 'ok')) {
+      throw mkErr('TikTok: ' + errMsg(j, r.status) + (code ? ` (${code})` : ''), { code, soft: SOFT.has(code) || r.status === 401 });
+    }
+    return j.data || {};
+  }
+  function videoDuration(blob) {
+    return new Promise((res) => {
+      try {
+        const v = document.createElement('video'); v.preload = 'metadata';
+        const u = URL.createObjectURL(blob);
+        const done = (d) => { try { URL.revokeObjectURL(u); } catch { /* ignorar */ } res(d || 0); };
+        v.onloadedmetadata = () => done(v.duration); v.onerror = () => done(0);
+        setTimeout(() => done(0), 8000); v.src = u;
+      } catch { res(0); }
+    });
+  }
+  async function ttPost(blob, title, mime) {
+    const token = await ttToken();
+    let privacy = $('ttPrivacy').value;
+    try {
+      const info = await tt('/v2/post/publish/creator_info/query/', token);
+      const opts = info.privacy_level_options || [];
+      if (opts.length && !opts.includes(privacy)) {
+        const fb = opts.includes('SELF_ONLY') ? 'SELF_ONLY' : opts[0];
+        log(`Privacidade ${privacy} não é permitida para esta conta. Usando ${fb}.`, 'warn'); privacy = fb;
+      }
+      const dur = await videoDuration(blob);
+      if (info.max_video_post_duration_sec && dur > info.max_video_post_duration_sec) {
+        throw mkErr(`Vídeo com ${Math.round(dur)} s, acima do limite de ${info.max_video_post_duration_sec} s da conta.`, { noRetry: true });
+      }
+    } catch (e) {
+      if (e.soft || e.noRetry) throw e;
+      log('Não consegui consultar os limites da conta: ' + e.message, 'warn');
+    }
+    const size = blob.size, CH = 32 * 1024 * 1024;
+    const chunk = size <= CH ? size : CH, total = size <= CH ? 1 : Math.floor(size / CH);
+    const init = await tt('/v2/post/publish/video/init/', token, {
+      post_info: { title, privacy_level: privacy, disable_comment: !$('ttComment').checked, disable_duet: !$('ttDuet').checked, disable_stitch: !$('ttStitch').checked },
+      source_info: { source: 'FILE_UPLOAD', video_size: size, chunk_size: chunk, total_chunk_count: total },
+    });
+    for (let i = 0; i < total; i++) {
+      const start = i * chunk, end = i === total - 1 ? size - 1 : start + chunk - 1;
+      setProgress(`Enviando ao TikTok (trecho ${i + 1} de ${total})`, (i / total) * 100);
+      const r = await fetch(proxy(init.upload_url), {
+        method: 'PUT', headers: { 'Content-Type': mime || blob.type || 'video/mp4', 'Content-Range': `bytes ${start}-${end}/${size}` },
+        body: blob.slice(start, end + 1),
+      });
+      if (!r.ok) throw mkErr(`TikTok: falha no envio do trecho ${i + 1} (HTTP ${r.status})`);
+    }
+    setProgress('Aguardando o TikTok processar...', 100);
+    for (let i = 0; i < 8; i++) {
+      await sleep(5000);
+      const s = await tt('/v2/post/publish/status/fetch/', token, { publish_id: init.publish_id });
+      if (s.status === 'PUBLISH_COMPLETE') return { status: 'publicado', publishId: init.publish_id, privacy };
+      if (s.status === 'FAILED') throw mkErr('TikTok recusou o vídeo: ' + (s.fail_reason || 'motivo não informado'), { noRetry: true });
+    }
+    return { status: 'enviado', publishId: init.publish_id, privacy };
+  }
+
+  // ---------- fluxo de postagem ----------
+  async function retry(fn, label) {
+    const n = num('retries', 2);
+    for (let i = 0; ; i++) {
+      try { return await fn(); }
+      catch (e) {
+        if (e.soft || e.noRetry || i >= n) throw e;
+        const wait = 4000 * 2 ** i;
+        log(`${label} falhou (${e.message}). Nova tentativa em ${wait / 1000} s.`, 'warn');
+        await sleep(wait);
+      }
+    }
+  }
+  const orderFiles = (files, meta) => {
+    const skip = new Set(meta.skip), prio = meta.prio;
+    const pr = files.filter((f) => prio.includes(f.id) && !skip.has(f.id)).sort((a, b) => prio.indexOf(a.id) - prio.indexOf(b.id));
+    const rest = files.filter((f) => !prio.includes(f.id) && !skip.has(f.id));
+    return { active: [...pr, ...rest], skipped: files.filter((f) => skip.has(f.id)) };
+  };
+
+  async function processFile(f, reason) {
+    const maxMB = num('maxMB', 500);
+    if (f.size && +f.size > maxMB * 1048576) throw mkErr(`${f.name} tem ${fmtMB(+f.size)}, acima do limite de ${maxMB} MB.`, { noRetry: true });
+    log(`Vídeo: ${f.name} (${f.size ? fmtMB(+f.size) : 'tamanho desconhecido'}).`);
+    const blob = await retry(() => download(f), 'Download');
+    let meta = getMeta();
+    let title = meta.captions[f.id];
+    if (title) log('Usando a legenda escrita na Fila.');
+    else title = await buildCaption(f.name, blob);
+    log('Legenda: ' + title);
+    const res = await retry(() => ttPost(blob, title, f.mimeType), 'TikTok');
+    meta = getMeta();
+    meta.posted[f.id] = { at: new Date().toISOString(), publishId: res.publishId };
+    delete meta.captions[f.id]; delete meta.fails[f.id];
+    meta.prio = meta.prio.filter((x) => x !== f.id);
+    setMeta(meta);
+    addHist({ id: f.id, name: f.name, title, at: new Date().toISOString(), status: res.status, publishId: res.publishId, privacy: res.privacy, reason });
+    log(`TikTok: ${res.status} (privacidade ${res.privacy}).`, 'ok');
+    notify('Vídeo postado', f.name);
+    try {
+      setProgress('Movendo o arquivo no Drive...', 100);
+      await retry(() => moveFile(f), 'Mover');
+      meta = getMeta(); delete meta.posted[f.id]; setMeta(meta);
+      log(`Movido para a pasta de postados: ${f.name}`, 'ok');
+    } catch (e) {
+      log(`Postou, mas não consegui mover ${f.name}: ${e.message}. Vou tentar de novo na próxima execução, sem repostar.`, 'warn');
+    }
+  }
+
+  async function quarantine(f) {
+    const meta = getMeta();
+    const err = folderId($('errFolder').value);
+    if (err) {
+      try { await moveFile(f, err); log(`${f.name} falhou ${meta.fails[f.id]} vezes e foi para a pasta de erros.`, 'warn'); return; }
+      catch (e) { log('Não consegui mover para a pasta de erros: ' + e.message, 'warn'); }
+    }
+    if (!meta.skip.includes(f.id)) meta.skip.push(f.id);
+    setMeta(meta);
+    log(`${f.name} falhou ${meta.fails[f.id]} vezes e será ignorado (veja a aba Fila).`, 'warn');
+  }
+
+  async function runJob(reason, only) {
+    if (busy) { log('Já existe uma postagem em andamento.', 'warn'); return { st: 'busy' }; }
+    busy = true; setUi();
+    let result = { st: 'err' };
+    try {
+      log(`Iniciando (${reason}).`);
+      const listed = await listVideos();
+      queueCache = { ...listed, at: Date.now() };
+      let files = listed.files, meta = getMeta();
+      const pending = files.filter((x) => meta.posted[x.id]);             // post feito, mover ficou pendente
+      for (const f of pending) {
+        try { await moveFile(f); delete meta.posted[f.id]; log(`Movido (pendência anterior): ${f.name}`, 'ok'); }
+        catch (e) { log(`Não consegui mover ${f.name}: ${e.message}`, 'warn'); }
+      }
+      setMeta(meta);
+      const pendingIds = new Set(pending.map((x) => x.id));
+      files = files.filter((x) => !pendingIds.has(x.id));                 // nunca reposta o que já foi postado
+      let cands = orderFiles(files, meta).active;
+      if (only) cands = cands.filter((x) => x.id === only.id);
+      if (!cands.length) { log('Nenhum vídeo disponível na pasta de origem.', 'warn'); notify('Fila vazia', 'Nenhum vídeo para postar.'); result = { st: 'empty' }; return result; }
+      let tried = 0;
+      for (const f of cands) {
+        if (tried++ >= 3) break;
+        try { await processFile(f, reason); result = { st: 'ok', name: f.name }; break; }
+        catch (e) {
+          log(`${f.name}: ${e.message}`, 'err');
+          result = { st: 'err', name: f.name };
+          notify('Falha ao postar', e.message);
+          if (e.soft) break;                                              // problema de conta ou chave, não do vídeo
+          meta = getMeta(); meta.fails[f.id] = (meta.fails[f.id] || 0) + 1; setMeta(meta);
+          addHist({ id: f.id, name: f.name, title: meta.captions[f.id] || '', at: new Date().toISOString(), status: 'erro', error: e.message, reason });
+          if (meta.fails[f.id] >= num('maxFails', 3)) { await quarantine(f); continue; }
+          break;
+        }
+      }
+    } catch (e) {
+      log(e.message || String(e), 'err'); result = { st: 'err' };
+      notify('Falha ao postar', e.message || '');
+    } finally {
+      busy = false; setProgress(null); setUi(); renderQueue(); renderStats();
+      if (queueCache) { const q = orderFiles(queueCache.files, getMeta()).active.length; if (q < Math.max(1, times.length)) log(`Estoque baixo: ${q} vídeo(s) na fila.`, 'warn'); }
+    }
+    return result;
+  }
+
+  // ---------- fila ----------
+  async function refreshQueue(silent) {
+    lastRefresh = Date.now();
+    try {
+      if (!silent) $('queueInfo').textContent = 'Carregando...';
+      const listed = await listVideos();
+      queueCache = { ...listed, at: Date.now() };
+      renderQueue(); renderStats();
+    } catch (e) {
+      $('queueInfo').textContent = e.message; if (!silent) log(e.message, 'err');
+    }
+  }
+  function renderQueue() {
+    const box = $('queue'); box.innerHTML = '';
+    if (!queueCache) { $('queueInfo').textContent = 'Clique em "Atualizar lista" para carregar.'; return; }
+    const meta = getMeta();
+    const { active, skipped } = orderFiles(queueCache.files.filter((f) => !meta.posted[f.id]), meta);
+    $('queueInfo').textContent = `${active.length} na fila` + (skipped.length ? `, ${skipped.length} ignorado(s)` : '') +
+      (queueCache.unsupported ? `, ${queueCache.unsupported} em formato não aceito` : '') + `. Atualizado às ${new Date(queueCache.at).toLocaleTimeString('pt-BR')}.`;
+    if (!active.length && !skipped.length) { box.appendChild(el('div', { class: 'empty', text: 'A pasta de origem não tem vídeos.' })); return; }
+    [...active, ...skipped].forEach((f, i) => box.appendChild(queueItem(f, i, meta, skipped.includes(f))));
+  }
+  function queueItem(f, i, meta, isSkipped) {
+    const cap = el('textarea', { id: 'cap-' + f.id, rows: '3', 'aria-label': 'Legenda de ' + f.name, placeholder: 'Sem legenda pronta. Será gerada na hora de postar.' });
+    cap.value = meta.captions[f.id] || '';
+    cap.addEventListener('change', () => { const m = getMeta(); if (cap.value.trim()) m.captions[f.id] = cap.value.trim(); else delete m.captions[f.id]; setMeta(m); renderQueue(); });
+    const gen = el('button', { type: 'button', class: 'small', text: 'Gerar legenda', onclick: async (ev) => {
+      ev.target.disabled = true;
+      try {
+        let blob = null;
+        if ($('useWhisper').checked && +f.size <= 25 * 1048576) blob = await download(f);
+        const t = await buildCaption(f.name, blob);
+        const m = getMeta(); m.captions[f.id] = t; setMeta(m);
+      } catch (e) { log(e.message, 'err'); }
+      setProgress(null); renderQueue();
+    } });
+    const now = el('button', { type: 'button', class: 'small', text: 'Postar este agora', disabled: busy || isSkipped, onclick: () => { save(false); runJob('manual (fila)', f); } });
+    const top = el('button', { type: 'button', class: 'small', text: 'Subir ao topo', disabled: i === 0 || isSkipped, onclick: () => { const m = getMeta(); m.prio = [f.id, ...m.prio.filter((x) => x !== f.id)]; setMeta(m); renderQueue(); } });
+    const skip = el('button', { type: 'button', class: 'small', text: isSkipped ? 'Reativar' : 'Ignorar', onclick: () => {
+      const m = getMeta(); m.skip = isSkipped ? m.skip.filter((x) => x !== f.id) : [...m.skip, f.id]; if (isSkipped) delete m.fails[f.id]; setMeta(m); renderQueue(); renderStats();
+    } });
+    const chips = [];
+    if (!isSkipped && i === 0) chips.push(el('span', { class: 'chip run', text: 'Próximo' }));
+    if (isSkipped) chips.push(el('span', { class: 'chip mute', text: 'Ignorado' }));
+    if (meta.fails[f.id]) chips.push(el('span', { class: 'chip warn', text: meta.fails[f.id] + ' falha(s)' }));
+    return el('div', { class: 'item' + (isSkipped ? ' skipped' : '') },
+      el('div', { class: 'top' }, el('span', { class: 'meta', text: isSkipped ? '–' : '#' + (i + 1) }), el('span', { class: 'name', text: f.name }),
+        el('span', { class: 'meta', text: (f.size ? fmtMB(+f.size) : '') + (f.createdTime ? ' · ' + fmtDate(f.createdTime) : '') }), chips),
+      cap, el('div', { class: 'row' }, gen, now, top, skip));
+  }
+
+  // ---------- histórico ----------
+  function renderHist() {
+    const box = $('hist'); box.innerHTML = '';
+    const h = getHist();
+    if (!h.length) { box.appendChild(el('div', { class: 'empty', text: 'Nenhuma postagem registrada ainda.' })); return; }
+    h.forEach((e) => {
+      const cls = e.status === 'erro' ? 'err' : e.status === 'publicado' ? 'ok' : 'warn';
+      box.appendChild(el('div', { class: 'item' },
+        el('div', { class: 'top' }, el('span', { class: 'chip ' + cls, text: e.status }), el('span', { class: 'name', text: e.name }), el('span', { class: 'meta', text: fmtDate(e.at) + (e.privacy ? ' · ' + e.privacy : '') })),
+        e.error ? el('div', { class: 'cap', text: e.error }) : el('div', { class: 'cap', text: e.title || '' }),
+        e.publishId ? el('div', { class: 'meta', text: 'publish_id: ' + e.publishId }) : ''));
+    });
+  }
+  function exportCsv() {
+    const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const rows = [['data','arquivo','status','privacidade','legenda','publish_id','erro'].join(',')];
+    getHist().forEach((e) => rows.push([e.at, e.name, e.status, e.privacy, e.title, e.publishId, e.error].map(q).join(',')));
+    saveFile(`autopost-historico-${dayKey()}.csv`, '\ufeff' + rows.join('\n'), 'text/csv;charset=utf-8');
+  }
+
+  // ---------- painel ----------
+  function activeSlotsToday() { return days.length ? times.length : 0; }
+  function renderStats() {
+    const meta = getMeta(), h = getHist(), today = dayKey();
+    const q = queueCache ? orderFiles(queueCache.files.filter((f) => !meta.posted[f.id]), meta).active.length : null;
+    const postedToday = h.filter((e) => (e.status === 'publicado' || e.status === 'enviado') && dayKey(new Date(e.at)) === today).length;
+    const perDay = times.length;
+    const stock = q === null || !perDay ? null : q / perDay;
+    const nx = nextSlot();
+    const box = $('stats'); box.innerHTML = '';
+    const tile = (k, v, s, low) => el('div', { class: 'stat' + (low ? ' low' : '') }, el('div', { class: 'k', text: k }), el('div', { class: 'v', text: v }), el('div', { class: 's', text: s }));
+    box.append(
+      tile('Na fila', q === null ? '–' : String(q), q === null ? 'Abra a aba Fila para carregar' : 'vídeos prontos'),
+      tile('Postados hoje', String(postedToday), `de ${perDay} horário(s) por dia`),
+      tile('Estoque', stock === null ? '–' : stock.toFixed(1) + ' dias', stock !== null && stock < 1 ? 'Poucos vídeos, reponha a pasta' : 'no ritmo atual', stock !== null && stock < 1),
+      tile('Próxima postagem', nx ? nx.t : '–', nx ? nx.label : (running ? 'Nenhum horário ativo' : 'Agendador parado')));
+  }
+  function slotStatus(t, st) {
+    const key = dayKey() + ' ' + t, rec = st.slots[key], diff = Date.now() - slotDate(t).getTime();
+    if (!days.includes(new Date().getDay())) return ['Dia desligado', 'mute', ''];
+    if (rec) {
+      if (rec.st === 'ok') return ['Postado', 'ok', rec.name || ''];
+      if (rec.st === 'run') return ['Em andamento', 'run', ''];
+      if (rec.st === 'empty') return ['Sem vídeo', 'warn', ''];
+      return ['Falhou', 'err', rec.name || ''];
+    }
+    return diff > WINDOW_MS ? ['Perdido', 'mute', ''] : ['Aguardando', 'mute', ''];
+  }
+  function renderSlots() {
+    const st = getState(), box = $('slots'); box.innerHTML = '';
+    if (!times.length) { box.appendChild(el('div', { class: 'empty', text: 'Nenhum horário configurado.' })); return; }
+    [...times].sort().forEach((t) => {
+      const [label, cls, name] = slotStatus(t, st);
+      box.appendChild(el('div', { class: 'slot' }, el('span', { class: 'h', text: t }), el('span', { class: 'chip ' + cls, text: label }), name ? el('span', { class: 'n', text: name }) : ''));
+    });
+  }
+
+  // ---------- agendador ----------
+  const slotDate = (t, base = new Date()) => { const [h, m] = t.split(':').map(Number); const d = new Date(base); d.setHours(h, m, 0, 0); return d; };
+  function claimLock() {
+    const l = lsGet(LOCK_KEY);
+    if (l && l.id !== TAB_ID && Date.now() - l.ts < 45000) return false;
+    lsSet(LOCK_KEY, { id: TAB_ID, ts: Date.now() }); return true;
+  }
+  function releaseLock() { const l = lsGet(LOCK_KEY); if (l && l.id === TAB_ID) { try { localStorage.removeItem(LOCK_KEY); } catch { /* ignorar */ } } }
+  function nextSlot() {
+    if (!running || !times.length || !days.length) return null;
+    const st = getState(), now = Date.now();
+    for (let add = 0; add < 8; add++) {
+      const base = new Date(); base.setDate(base.getDate() + add);
+      if (!days.includes(base.getDay())) continue;
+      for (const t of [...times].sort()) {
+        const d = slotDate(t, base);
+        if (d.getTime() <= now || st.slots[dayKey(d) + ' ' + t]) continue;
+        const mins = Math.max(0, Math.round((d - now) / 60000));
+        return { t, label: (add === 0 ? 'hoje' : add === 1 ? 'amanhã' : DAY_NAMES[d.getDay()]) + `, em ${Math.floor(mins / 60)} h ${mins % 60} min` };
+      }
+    }
+    return null;
+  }
+  function updateNext() { const n = nextSlot(); $('next').textContent = running ? (n ? `Próxima: ${n.t} (${n.label})` : 'Sem horário ativo') : ''; }
+  async function runSlot(key, t) {
+    const r = await runJob('horário ' + t);
+    const st = getState();
+    if (r.st === 'busy') delete st.slots[key]; else st.slots[key] = { st: r.st, name: r.name };
+    setState(st); renderSlots(); renderStats();
+  }
+  function tick() {
+    if (!claimLock()) { stopScheduler('Outra aba assumiu o agendador. Esta foi parada.'); return; }
+    if (days.includes(new Date().getDay())) {
+      const st = getState(), now = Date.now();
+      for (const t of times) {
+        const key = dayKey() + ' ' + t, diff = now - slotDate(t).getTime();
+        if (diff >= 0 && diff <= WINDOW_MS && !st.slots[key]) { st.slots[key] = { st: 'run' }; setState(st); runSlot(key, t); break; }
+      }
+    }
+    if (!busy && Date.now() - lastRefresh > 10 * 60000) refreshQueue(true);
+    updateNext(); renderSlots(); renderStats();
+  }
+  async function wake() { try { wakeLock = await navigator.wakeLock.request('screen'); } catch { /* opcional */ } }
+  async function startScheduler() {
+    if (!claimLock()) { log('Outra aba já está com o agendador ligado. Feche-a antes de iniciar aqui.', 'err'); return; }
+    if (!times.length) { log('Adicione ao menos um horário.', 'err'); return; }
+    if ($('notify').checked && 'Notification' in window && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch { /* ignorar */ } }
+    save(false); running = true; timer = setInterval(tick, 15000);
+    log('Agendador iniciado. Mantenha esta aba aberta.', 'ok');
+    wake(); refreshQueue(true); tick(); setUi();
+  }
+  function stopScheduler(why) {
+    running = false; clearInterval(timer); timer = null; releaseLock();
+    try { wakeLock && wakeLock.release(); } catch { /* ignorar */ } wakeLock = null;
+    log(why || 'Agendador parado.', why ? 'warn' : ''); setUi(); updateNext(); renderStats();
+  }
+  function setUi() {
+    $('pill').textContent = busy ? 'Postando...' : running ? 'Agendador ligado' : 'Agendador parado';
+    $('pill').className = 'pill ' + (busy ? 'busy' : running ? 'on' : 'off');
+    $('toggle').textContent = running ? 'Parar agendador' : 'Iniciar agendador';
+    $('postNow').disabled = busy; $('testAll').disabled = busy;
+  }
+  document.addEventListener('visibilitychange', () => { if (running && document.visibilityState === 'visible') { wake(); tick(); } });
+  window.addEventListener('beforeunload', releaseLock);
+
+  async function testAll() {
+    busy = true; setUi();
+    try {
+      try { const r = await listVideos(); log(`Google Drive OK: ${r.files.length} vídeo(s) na pasta de origem.`, 'ok'); } catch (e) { log(e.message, 'err'); }
+      try { const j = await groq('/models', { method: 'GET' }); log(`Groq OK: ${j.data.length} modelos disponíveis.`, 'ok'); } catch (e) { log(e.message, 'err'); }
+      try {
+        const d = await tt('/v2/post/publish/creator_info/query/', await ttToken());
+        log(`TikTok OK${d.creator_username ? ' como @' + d.creator_username : ''}. Privacidades permitidas: ${(d.privacy_level_options || []).join(', ')}.`, 'ok');
+      } catch (e) { log(e.message, 'err'); }
+    } finally { busy = false; setUi(); }
+  }
+
+  // ---------- backup (com criptografia opcional) ----------
+  const b64 = (buf) => { const a = new Uint8Array(buf); let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); };
+  const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  async function keyFrom(pw, salt, iter) {
+    const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, km, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  async function encrypt(text, pw) {
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await keyFrom(pw, salt, 250000), new TextEncoder().encode(text));
+    return { app: APP, version: 2, encrypted: true, iter: 250000, salt: b64(salt), iv: b64(iv), data: b64(ct) };
+  }
+  async function decrypt(o, pw) {
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(o.iv) }, await keyFrom(pw, unb64(o.salt), o.iter || 250000), unb64(o.data));
+    return new TextDecoder().decode(pt);
+  }
+  async function exportCfg() {
+    try {
+      save(false);
+      const payload = { app: APP, version: 2, exportedAt: new Date().toISOString(), config: readCfg() };
+      if ($('bkHist').checked) { payload.history = getHist(); payload.meta = getMeta(); }
+      const pw = $('bkPass').value;
+      const out = pw ? await encrypt(JSON.stringify(payload), pw) : payload;
+      saveFile(`autopost-config-${dayKey()}${pw ? '-criptografado' : ''}.json`, JSON.stringify(out, null, 2), 'application/json');
+      say(pw ? 'Configuração exportada e criptografada. Guarde a senha, não há como recuperá-la.' : 'Configuração exportada sem senha.');
+    } catch (e) { say('Não foi possível exportar: ' + e.message); }
+  }
+  function importCfg(file) {
+    const fr = new FileReader();
+    fr.onload = async () => {
+      try {
+        let d = JSON.parse(fr.result);
+        if (d.app !== APP) throw new Error('arquivo de outro programa');
+        if (d.encrypted) {
+          const pw = $('bkPass').value;
+          if (!pw) { say('Arquivo criptografado. Digite a senha do backup e importe de novo.'); return; }
+          try { d = JSON.parse(await decrypt(d, pw)); } catch { throw new Error('senha incorreta'); }
+        }
+        if (!d.config) throw new Error('sem configurações');
+        applyCfg(d.config);
+        if (Array.isArray(d.history)) lsSet(HIST_KEY, d.history);
+        if (d.meta) lsSet(META_KEY, d.meta);
+        cache.g = cache.tt = null; save(true); renderHist(); renderQueue(); renderStats(); renderSlots();
+        say('Configuração importada e salva.');
+      } catch (e) { say('Não foi possível importar: ' + e.message + '.'); }
+    };
+    fr.readAsText(file);
+  }
+
+  // ---------- tema e abas ----------
+  function applyTheme(m) {
+    if (m === 'light' || m === 'dark') document.documentElement.setAttribute('data-theme', m); else document.documentElement.removeAttribute('data-theme');
+    $('themeBtn').textContent = 'Tema: ' + (m === 'light' ? 'claro' : m === 'dark' ? 'escuro' : 'automático');
+  }
+  function showTab(name) {
+    document.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+    ['painel','fila','historico','config'].forEach((n) => { $('p-' + n).hidden = n !== name; });
+    if (name === 'fila' && !queueCache && !busy) refreshQueue(false);
+  }
+
+  // ---------- início ----------
+  TEXT.concat(BOOL).forEach((k) => { $(k).addEventListener('input', autosave); $(k).addEventListener('change', autosave); });
+  ['gClientId','gClientSecret','gRefresh','gAccess'].forEach((k) => $(k).addEventListener('input', () => { cache.g = null; }));
+  ['ttAccess','ttClientKey','ttClientSecret','ttRefresh'].forEach((k) => $(k).addEventListener('input', () => { cache.tt = null; }));
+  $('reveal').addEventListener('change', (e) => SECRET.forEach((k) => ($(k).type = e.target.checked ? 'text' : 'password')));
+  $('addTime').addEventListener('click', () => { times.push('12:00'); renderTimes(); autosave(); });
+  $('toggle').addEventListener('click', () => (running ? stopScheduler() : startScheduler()));
+  $('postNow').addEventListener('click', () => { save(false); runJob('manual'); });
+  $('testAll').addEventListener('click', () => { save(false); testAll(); });
+  $('refreshQueue').addEventListener('click', () => { save(false); refreshQueue(false); });
+  $('save').addEventListener('click', () => save(true));
+  $('export').addEventListener('click', exportCfg);
+  $('import').addEventListener('click', () => $('file').click());
+  $('file').addEventListener('change', (e) => { if (e.target.files[0]) importCfg(e.target.files[0]); e.target.value = ''; });
+  $('csv').addEventListener('click', exportCsv);
+  $('clearLog').addEventListener('click', () => { logLines.length = 0; lsSet(LOG_KEY, []); $('log').innerHTML = ''; });
+  armButton($('wipeHist'), '', () => { lsSet(HIST_KEY, []); renderHist(); renderStats(); });
+  armButton($('wipe'), '', () => {
+    [CFG_KEY, STATE_KEY, META_KEY, HIST_KEY, LOG_KEY, LOCK_KEY].forEach((k) => { try { localStorage.removeItem(k); } catch { /* ignorar */ } });
+    location.reload();
+  });
+  $('themeBtn').addEventListener('click', () => {
+    const cur = lsGet(THEME_KEY) || 'auto', nxt = cur === 'auto' ? 'light' : cur === 'light' ? 'dark' : 'auto';
+    lsSet(THEME_KEY, nxt); applyTheme(nxt);
+  });
+  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+  const saved = lsGet(CFG_KEY);
+  if (saved) applyCfg(saved); else { renderTimes(); renderDays(); }
+  applyTheme(lsGet(THEME_KEY) || 'auto');
+  logLines.forEach(drawLog);
+  renderHist(); renderQueue(); renderStats(); renderSlots(); setUi();
+
+  if (location.protocol === 'file:') banner('Esta página foi aberta direto do arquivo. Rode "node server.js" e acesse http://localhost:3000 para postar no TikTok.');
+  else fetch('/ping').then((r) => { if (!r.ok) throw 0; }).catch(() => banner('Não encontrei o servidor local (server.js). Sem ele, a conexão com o TikTok falha.'));
+  if (!logLines.length) log('Pronto. Preencha as chaves em Configurações e clique em "Testar conexões".');
+  setInterval(() => { renderSlots(); renderStats(); updateNext(); }, 60000);
+})();
+</script>
+</body>
+</html>
