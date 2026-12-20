@@ -11,7 +11,7 @@ com legenda e hashtags geradas pelo Groq, e move o arquivo para a pasta de posta
 
 A aba precisa ficar aberta nos horários dos posts (a página pede ao navegador para manter a tela ativa).
 O servidor existe só para repassar as chamadas ao TikTok, que bloqueia chamadas diretas do navegador.
-Para abrir de outro aparelho da rede: `HOST=0.0.0.0 node server.js`.
+Para abrir de outro aparelho da rede: `HOST=0.0.0.0 node server.js`. No app Android o servidor não é necessário.
 
 ## O que tem na página
 
@@ -34,27 +34,30 @@ sai criptografado (AES-256-GCM). Não há como recuperar a senha.
 
 ## Credenciais
 
-**Google Drive** (precisa de OAuth, chave de API simples não consegue mover arquivos)
-- Em https://developers.google.com/oauthplayground, autorize o escopo `https://www.googleapis.com/auth/drive` e copie o Access Token (dura 1 h).
+**Google Drive:** conta de serviço (sem refresh token, a página renova o acesso sozinha).
+1. No Google Cloud Console, crie um projeto e ative a Google Drive API.
+2. Em IAM e administrador, Contas de serviço, crie uma conta e gere uma chave no formato JSON.
+3. Cole o conteúdo inteiro do arquivo JSON em Configurações. A página mostra o e-mail da conta.
+4. No Drive, compartilhe a pasta de origem e a de destino (e a de erros, se usar) com esse e-mail, como Editor.
 
 **Groq:** chave em https://console.groq.com/keys
 
 **TikTok:** app em https://developers.tiktok.com com o produto Content Posting API e o escopo `video.publish`.
-O Access Token dura 24 h; depois disso é preciso colar um novo.
+Cole o Access Token. Ele vale 24 h e não é renovado pela página: a página avisa quando passar de 23 horas e você cola um novo.
 Enquanto o app não for auditado pelo TikTok, os posts só podem ser privados ("Só eu").
+
+## Gerar o APK (GitHub Actions)
+
+O workflow `.github/workflows/main.yml` compila o app Android (pasta `android/`, uma WebView que carrega o `index.html`).
+1. Faça push na `main`, ou abra a aba Actions, escolha **Gerar APK** e clique em Run workflow.
+2. Quando terminar, baixe `AutoPost.apk` na página de Releases do repositório (ou em Artifacts, na execução).
+3. No celular, abra o arquivo e permita "instalar apps desconhecidos". O APK é de debug, assinado com a chave de debug.
+
+No app, ao iniciar o agendador ele cria uma notificação fixa e pede para ignorar a otimização de bateria. Aceite, senão o Android pode encerrá-lo.
+O botão voltar só minimiza o app. Exportações de backup e CSV vão para a pasta Downloads.
 
 ## Observações
 
 - Se a aba abrir até 15 minutos depois de um horário, o post daquele horário ainda é feito. Depois disso o horário é pulado.
 - A transcrição por Whisper só roda em vídeos de até 25 MB. Nos maiores, o Groq usa apenas o nome do arquivo.
 - Formatos aceitos: MP4, MOV e WebM. Vídeos grandes são baixados para a memória do navegador, por isso o limite padrão de 500 MB.
-
-## Gerar o APK (GitHub Actions)
-
-1. Crie um repositório no GitHub e envie todos estes arquivos (inclusive a pasta `.github`).
-2. Abra a aba **Actions**. O workflow "Gerar APK" roda sozinho a cada push na `main`; também dá para rodar com **Run workflow**.
-3. Quando terminar (uns 5 a 8 minutos), abra a execução e baixe o artefato **AutoPost-apk**. Dentro do zip está o `app-debug.apk`.
-4. No celular, permita instalar apps de fonte desconhecida e instale o APK.
-
-No app Android o `server.js` não é necessário: as chamadas ao TikTok saem pelo plugin nativo, em trechos de 10 MB.
-Mantenha o app aberto e a tela ligada nos horários dos posts (o app já pede isso ao Android).

@@ -1,0 +1,43 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.autopost.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.autopost.app'
+        minSdk 21
+        targetSdk 34
+        versionCode 1
+        versionName '2.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // A página fica uma vez só, em ../index.html, e é copiada para os assets na hora de compilar.
+    sourceSets {
+        main {
+            assets.srcDirs = ['src/main/assets', "${layout.buildDirectory.get().asFile}/generated/web"]
+        }
+    }
+}
+
+tasks.register('copyWeb', Copy) {
+    from(rootProject.file('../index.html'))
+    into("${layout.buildDirectory.get().asFile}/generated/web")
+}
+
+tasks.matching { it.name == 'preBuild' }.configureEach {
+    dependsOn 'copyWeb'
+}

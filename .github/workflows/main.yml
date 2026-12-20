@@ -2,8 +2,11 @@ name: Gerar APK
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   apk:
@@ -11,33 +14,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 17
 
       - uses: android-actions/setup-android@v3
 
-      - name: Instalar dependências
-        run: npm install
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
-      - name: Criar projeto Android
-        run: |
-          npm run prepare:www
-          npx cap add android
-          npx cap sync android
+      - name: Compilar
+        run: gradle -p android assembleDebug --no-daemon --stacktrace
 
-      - name: Compilar APK
-        working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+      - name: Renomear
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk AutoPost.apk
 
-      - name: Publicar APK
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: AutoPost-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: AutoPost.apk
+
+      - name: Publicar na página de Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: AutoPost APK ${{ github.run_number }}
+          files: AutoPost.apk

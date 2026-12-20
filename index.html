@@ -61,6 +61,7 @@
     border-radius: 6px; padding: 8px 10px; width: 100%; min-width: 0;
   }
   textarea { resize: vertical; min-height: 64px; }
+  textarea.mask { -webkit-text-security: disc; font-family: var(--mono); font-size: .8rem; }
   input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {
     outline: 2px solid var(--accent); outline-offset: 1px;
   }
@@ -161,7 +162,7 @@
 
     <section>
       <h2>Controle</h2>
-      <p class="hint">Mantenha esta aba aberta. O agendador roda neste navegador.</p>
+      <p class="hint">Mantenha o site (ou o app) aberto. O agendador roda neste aparelho.</p>
       <div class="row">
         <button id="toggle" class="primary" type="button">Iniciar agendador</button>
         <button id="postNow" type="button">Postar agora</button>
@@ -214,8 +215,12 @@
 
       <div class="sub">Google Drive</div>
       <div class="grid">
-        <label>Access Token (dura 1 h)<input id="gAccess" type="password" autocomplete="off"></label>
+        <label style="grid-column:1/-1">Chave JSON da conta de serviço (cole o conteúdo do arquivo inteiro)
+          <textarea id="gSA" class="mask" rows="4" autocomplete="off" spellcheck="false" placeholder='{"type": "service_account", "client_email": "...", "private_key": "..."}'></textarea>
+        </label>
+        <label>Access Token (opcional, só para teste, dura 1 h)<input id="gAccess" type="password" autocomplete="off"></label>
       </div>
+      <p class="note" id="saEmail" style="margin:10px 0 0">Crie uma conta de serviço, gere a chave JSON e compartilhe as duas pastas do Drive com o e-mail dela, como Editor. A página renova o acesso sozinha, sem refresh token.</p>
 
       <div class="sub">Groq</div>
       <div class="grid">
@@ -225,7 +230,7 @@
 
       <div class="sub">TikTok</div>
       <div class="grid">
-        <label>Access Token (escopo video.publish)<input id="ttAccess" type="password" autocomplete="off"></label>
+        <label>Access Token (escopo video.publish, vale 24 h)<input id="ttAccess" type="password" autocomplete="off"></label>
       </div>
       <div class="row" style="margin-top:12px">
         <label class="check"><input id="reveal" type="checkbox"> Mostrar chaves</label>
@@ -321,7 +326,7 @@
     <section>
       <h2>Antes de usar</h2>
       <p class="note" style="margin:0 0 6px">O TikTok só aceita posts públicos de apps auditados. Enquanto o app não for aprovado, todo vídeo sai como <strong>Só eu</strong>.</p>
-      <p class="note" style="margin:0">Abra esta página pelo servidor (<code>node server.js</code>), que repassa as chamadas ao TikTok. Abrir o arquivo direto no navegador não permite postar.</p>
+      <p class="note" id="serverNote" style="margin:0">Abra esta página pelo servidor (<code>node server.js</code>), que repassa as chamadas ao TikTok. Abrir o arquivo direto no navegador não permite postar.</p>
     </section>
   </div>
 </div>
@@ -333,10 +338,10 @@
   const APP = 'autopost-drive-tiktok';
   const CFG_KEY = 'autopost.config.v1', STATE_KEY = 'autopost.state.v2', META_KEY = 'autopost.meta.v1';
   const HIST_KEY = 'autopost.history.v1', LOG_KEY = 'autopost.log.v1', LOCK_KEY = 'autopost.lock.v1', THEME_KEY = 'autopost.theme.v1';
-  const TEXT = ['gAccess','groqKey','groqModel','ttAccess',
+  const TEXT = ['gSA','gAccess','groqKey','groqModel','ttAccess',
     'ttPrivacy','srcFolder','dstFolder','errFolder','capMode','lang','nTags','fixedTags','footer','theme','retries','maxFails','maxMB'];
   const BOOL = ['useWhisper','fallbackName','ttComment','ttDuet','ttStitch','notify'];
-  const SECRET = ['gAccess','groqKey','ttAccess'];
+  const SECRET = ['gSA','gAccess','groqKey','ttAccess'];
   const DEFAULT_TIMES = ['09:00','11:00','15:00','19:00'];
   const DAY_NAMES = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
   const WINDOW_MS = 15 * 60 * 1000;           // posta se a aba abrir até 15 min depois do horário
@@ -345,11 +350,15 @@
     'spam_risk_user_banned_from_posting','reached_active_user_cap','unaudited_client_can_only_post_to_private_accounts',
     'user_banned_from_posting','token_not_authorized_for_specified_user']);
   const TAB_ID = Math.random().toString(36).slice(2);
+  const NATIVE = typeof window.AndroidBridge !== 'undefined';   // rodando dentro do app Android
+  const RUN_KEY = 'autopost.run.v1';
+  const bridge = (fn, ...a) => { try { return window.AndroidBridge[fn](...a); } catch { return undefined; } };
 
   let times = [...DEFAULT_TIMES], days = [0,1,2,3,4,5,6];
   let running = false, busy = false, timer = null, wakeLock = null, lastRefresh = 0;
   let queueCache = null;                       // { files, unsupported, at }
-  const cache = { g: null, gExp: 0, tt: null, ttExp: 0 };
+  const cache = { g: null, gExp: 0 };
+  const TT_KEY = 'autopost.ttstamp.v1';
 
   // ---------- utilidades ----------
   const lsGet = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
@@ -361,28 +370,7 @@
   const num = (k, def) => { const v = parseInt($(k).value, 10); return Number.isFinite(v) ? v : def; };
   const errMsg = (j, fb) => (j && (j.error_description || (j.error && (j.error.message || (typeof j.error === 'string' ? j.error : ''))) || j.message)) || String(fb);
   const folderId = (v) => { v = (v || '').trim(); const m = v.match(/folders\/([\w-]+)/) || v.match(/[?&]id=([\w-]+)/); return m ? m[1] : v; };
-  const proxy = (url) => `${location.origin}/proxy?url=${encodeURIComponent(url)}`;
-  // No app Android (Capacitor) as chamadas ao TikTok saem pelo plugin nativo, sem CORS e sem servidor.
-  const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-  const toB64 = (blob) => new Promise((res, rej) => {
-    const fr = new FileReader();
-    fr.onload = () => res(String(fr.result).split(',')[1] || '');
-    fr.onerror = () => rej(new Error('Falha ao ler o trecho do vídeo'));
-    fr.readAsDataURL(blob);
-  });
-  async function ttFetch(url, { method = 'POST', headers = {}, json, blob } = {}) {
-    if (!NATIVE) {
-      const r = await fetch(proxy(url), { method, headers, body: blob || (json !== undefined ? JSON.stringify(json) : undefined) });
-      return { ok: r.ok, status: r.status, json: () => r.json() };
-    }
-    const http = window.Capacitor.Plugins.CapacitorHttp;
-    const opts = { url, method, headers, responseType: 'json', connectTimeout: 30000, readTimeout: 300000 };
-    if (blob) { opts.data = await toB64(blob); opts.dataType = 'file'; }
-    else if (json !== undefined) opts.data = json;
-    const r = await http.request(opts);
-    const data = typeof r.data === 'string' ? (() => { try { return JSON.parse(r.data); } catch { return {}; } })() : (r.data || {});
-    return { ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => data };
-  }
+  const proxy = (url) => (NATIVE ? url : `${location.origin}/proxy?url=${encodeURIComponent(url)}`);
   const cleanName = (n) => n.replace(/\.[^.]+$/, '').replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim();
   const mkErr = (msg, flags = {}) => Object.assign(new Error(msg), flags);
   const el = (tag, attrs = {}, ...kids) => {
@@ -397,6 +385,7 @@
     return e;
   };
   function saveFile(name, text, type) {
+    if (NATIVE) { bridge('saveFile', name, text, type); return; }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type }));
     a.download = name; document.body.appendChild(a); a.click(); a.remove();
@@ -436,7 +425,9 @@
   }
   const say = (t) => { $('msg').textContent = t; };
   function notify(title, body) {
-    if (!$('notify').checked || !('Notification' in window) || Notification.permission !== 'granted') return;
+    if (!$('notify').checked) return;
+    if (NATIVE) { bridge('notify', title, body); return; }
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
     try { new Notification(title, { body }); } catch { /* ignorar */ }
   }
   function setProgress(label, pct) {
@@ -491,10 +482,43 @@
   }
 
   // ---------- Google Drive ----------
+  const b64url = (buf) => b64(buf).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  function parseSA() {
+    const raw = $('gSA').value.trim();
+    if (!raw) return null;
+    try {
+      const o = JSON.parse(raw);
+      if (!o.client_email || !o.private_key) throw new Error('faltam campos');
+      return o;
+    } catch { throw mkErr('Google: o JSON da conta de serviço está inválido. Cole o arquivo inteiro.', { soft: true }); }
+  }
   async function gToken() {
+    const sa = parseSA();
+    if (sa) {
+      if (cache.g && cache.gExp > Date.now() + 60000) return cache.g;
+      if (!(window.crypto && crypto.subtle)) throw mkErr('Google: este navegador não permite a criptografia necessária (precisa de localhost ou https).', { soft: true });
+      let jwt;
+      try {
+        const now = Math.floor(Date.now() / 1000), enc = (o) => b64url(new TextEncoder().encode(JSON.stringify(o)));
+        const head = enc({ alg: 'RS256', typ: 'JWT' });
+        const claim = enc({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/drive', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 });
+        const pem = sa.private_key.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+        const key = await crypto.subtle.importKey('pkcs8', unb64(pem), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+        const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(head + '.' + claim));
+        jwt = head + '.' + claim + '.' + b64url(sig);
+      } catch (e) { throw mkErr('Google: não consegui ler a chave privada da conta de serviço (' + e.message + ').', { soft: true }); }
+      const r = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: jwt }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw mkErr('Google: ' + errMsg(j, r.status), { soft: true });
+      cache.g = j.access_token; cache.gExp = Date.now() + (j.expires_in || 3600) * 1000;
+      return cache.g;
+    }
     const c = readCfg();
     if (c.gAccess) return c.gAccess;
-    throw mkErr('Google: preencha o Access Token.', { soft: true });
+    throw mkErr('Google: cole a chave JSON da conta de serviço.', { soft: true });
   }
   async function drive(url, opts = {}) {
     const t = await gToken();
@@ -608,14 +632,14 @@
 
   // ---------- TikTok ----------
   async function ttToken() {
-    const c = readCfg();
-    if (c.ttAccess) return c.ttAccess;
-    throw mkErr('TikTok: informe o Access Token.', { soft: true });
+    const t = $('ttAccess').value.trim();
+    if (!t) throw mkErr('TikTok: informe o Access Token.', { soft: true });
+    return t;
   }
   async function tt(path, token, body) {
-    const r = await ttFetch('https://open.tiktokapis.com' + path, {
+    const r = await fetch(proxy('https://open.tiktokapis.com' + path), {
       method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json; charset=UTF-8' },
-      json: body || {},
+      body: JSON.stringify(body || {}),
     });
     const j = await r.json().catch(() => ({}));
     const code = j.error && j.error.code;
@@ -653,7 +677,7 @@
       if (e.soft || e.noRetry) throw e;
       log('Não consegui consultar os limites da conta: ' + e.message, 'warn');
     }
-    const size = blob.size, CH = (NATIVE ? 10 : 32) * 1024 * 1024;
+    const size = blob.size, CH = 32 * 1024 * 1024;
     const chunk = size <= CH ? size : CH, total = size <= CH ? 1 : Math.floor(size / CH);
     const init = await tt('/v2/post/publish/video/init/', token, {
       post_info: { title, privacy_level: privacy, disable_comment: !$('ttComment').checked, disable_duet: !$('ttDuet').checked, disable_stitch: !$('ttStitch').checked },
@@ -662,9 +686,9 @@
     for (let i = 0; i < total; i++) {
       const start = i * chunk, end = i === total - 1 ? size - 1 : start + chunk - 1;
       setProgress(`Enviando ao TikTok (trecho ${i + 1} de ${total})`, (i / total) * 100);
-      const r = await ttFetch(init.upload_url, {
+      const r = await fetch(proxy(init.upload_url), {
         method: 'PUT', headers: { 'Content-Type': mime || blob.type || 'video/mp4', 'Content-Range': `bytes ${start}-${end}/${size}` },
-        blob: blob.slice(start, end + 1),
+        body: blob.slice(start, end + 1),
       });
       if (!r.ok) throw mkErr(`TikTok: falha no envio do trecho ${i + 1} (HTTP ${r.status})`);
     }
@@ -938,13 +962,17 @@
   async function startScheduler() {
     if (!claimLock()) { log('Outra aba já está com o agendador ligado. Feche-a antes de iniciar aqui.', 'err'); return; }
     if (!times.length) { log('Adicione ao menos um horário.', 'err'); return; }
-    if ($('notify').checked && 'Notification' in window && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch { /* ignorar */ } }
+    if (!NATIVE && $('notify').checked && 'Notification' in window && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch { /* ignorar */ } }
     save(false); running = true; timer = setInterval(tick, 15000);
+    lsSet(RUN_KEY, true);
+    if (NATIVE) { bridge('setRunning', true); bridge('requestBackground'); }
     log('Agendador iniciado. Mantenha esta aba aberta.', 'ok');
     wake(); refreshQueue(true); tick(); setUi();
   }
   function stopScheduler(why) {
     running = false; clearInterval(timer); timer = null; releaseLock();
+    if (!why) lsSet(RUN_KEY, false);                      // parada pelo usuário: não retomar sozinho
+    if (NATIVE) bridge('setRunning', false);
     try { wakeLock && wakeLock.release(); } catch { /* ignorar */ } wakeLock = null;
     log(why || 'Agendador parado.', why ? 'warn' : ''); setUi(); updateNext(); renderStats();
   }
@@ -1011,7 +1039,7 @@
         applyCfg(d.config);
         if (Array.isArray(d.history)) lsSet(HIST_KEY, d.history);
         if (d.meta) lsSet(META_KEY, d.meta);
-        cache.g = cache.tt = null; save(true); renderHist(); renderQueue(); renderStats(); renderSlots();
+        cache.g = null; if ($('ttAccess').value) lsSet(TT_KEY, Date.now()); showSA(); checkTtAge(); save(true); renderHist(); renderQueue(); renderStats(); renderSlots();
         say('Configuração importada e salva.');
       } catch (e) { say('Não foi possível importar: ' + e.message + '.'); }
     };
@@ -1029,11 +1057,27 @@
     if (name === 'fila' && !queueCache && !busy) refreshQueue(false);
   }
 
+  // ---------- avisos das credenciais ----------
+  function showSA() {
+    let msg = 'Crie uma conta de serviço, gere a chave JSON e compartilhe as duas pastas do Drive com o e-mail dela, como Editor. A página renova o acesso sozinha, sem refresh token.';
+    try { const o = JSON.parse($('gSA').value); if (o.client_email) msg = 'Compartilhe a pasta de origem e a de destino com ' + o.client_email + ', como Editor.'; } catch { /* ainda digitando */ }
+    $('saEmail').textContent = msg;
+  }
+  function checkTtAge() {
+    const at = lsGet(TT_KEY), has = $('ttAccess').value.trim();
+    const MSG = 'O Access Token do TikTok tem mais de 23 horas e vale 24. Gere um novo e cole em Configurações antes do próximo horário.';
+    if (has && !at) lsSet(TT_KEY, Date.now());
+    const old = has && at && Date.now() - at > 23 * 3600 * 1000;
+    if (old) banner(MSG); else if ($('banner').textContent === MSG) banner('');
+  }
+
   // ---------- início ----------
   TEXT.concat(BOOL).forEach((k) => { $(k).addEventListener('input', autosave); $(k).addEventListener('change', autosave); });
-  ['gAccess'].forEach((k) => $(k).addEventListener('input', () => { cache.g = null; }));
-  ['ttAccess'].forEach((k) => $(k).addEventListener('input', () => { cache.tt = null; }));
-  $('reveal').addEventListener('change', (e) => SECRET.forEach((k) => ($(k).type = e.target.checked ? 'text' : 'password')));
+  ['gSA','gAccess'].forEach((k) => $(k).addEventListener('input', () => { cache.g = null; showSA(); }));
+  $('ttAccess').addEventListener('input', () => { lsSet(TT_KEY, Date.now()); checkTtAge(); });
+  $('reveal').addEventListener('change', (e) => SECRET.forEach((k) => {
+    if (k === 'gSA') $(k).classList.toggle('mask', !e.target.checked); else $(k).type = e.target.checked ? 'text' : 'password';
+  }));
   $('addTime').addEventListener('click', () => { times.push('12:00'); renderTimes(); autosave(); });
   $('toggle').addEventListener('click', () => (running ? stopScheduler() : startScheduler()));
   $('postNow').addEventListener('click', () => { save(false); runJob('manual'); });
@@ -1060,13 +1104,17 @@
   if (saved) applyCfg(saved); else { renderTimes(); renderDays(); }
   applyTheme(lsGet(THEME_KEY) || 'auto');
   logLines.forEach(drawLog);
-  renderHist(); renderQueue(); renderStats(); renderSlots(); setUi();
+  renderHist(); renderQueue(); renderStats(); renderSlots(); setUi(); showSA();
 
-  if (NATIVE) { /* app Android: não precisa do server.js */ }
+  if (NATIVE) { $('serverNote').hidden = true; if (!saved) { $('maxMB').value = '150'; save(false); } }
   else if (location.protocol === 'file:') banner('Esta página foi aberta direto do arquivo. Rode "node server.js" e acesse http://localhost:3000 para postar no TikTok.');
   else fetch('/ping').then((r) => { if (!r.ok) throw 0; }).catch(() => banner('Não encontrei o servidor local (server.js). Sem ele, a conexão com o TikTok falha.'));
   if (!logLines.length) log('Pronto. Preencha as chaves em Configurações e clique em "Testar conexões".');
-  setInterval(() => { renderSlots(); renderStats(); updateNext(); }, 60000);
+  setInterval(() => { renderSlots(); renderStats(); updateNext(); checkTtAge(); }, 60000);
+  checkTtAge();
+  // retoma o agendador depois que a página (ou o app) reabre
+  function autoResume(n) { if (running) return; if (claimLock()) startScheduler(); else if (n < 3) setTimeout(() => autoResume(n + 1), 20000); }
+  if (lsGet(RUN_KEY)) setTimeout(() => autoResume(0), 1500);
 })();
 </script>
 </body>

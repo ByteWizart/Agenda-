@@ -1,7 +1,0 @@
-{
-  "appId": "com.autopost.drivetiktok",
-  "appName": "AutoPost",
-  "webDir": "www",
-  "server": { "androidScheme": "https" },
-  "plugins": { "CapacitorHttp": { "enabled": false } }
-}
