@@ -42,9 +42,11 @@ sai criptografado (AES-256-GCM). Não há como recuperar a senha.
 
 **Groq:** chave em https://console.groq.com/keys
 
-**TikTok:** app em https://developers.tiktok.com com o produto Content Posting API e o escopo `video.publish`.
-Cole o Access Token. Ele vale 24 h e não é renovado pela página: a página avisa quando passar de 23 horas e você cola um novo.
-Enquanto o app não for auditado pelo TikTok, os posts só podem ser privados ("Só eu").
+**TikTok:** o Access Token vale 24 h. Para obter (e renovar) pelo próprio AutoPost:
+1. Em https://developers.tiktok.com, crie o app, adicione os produtos **Login Kit** e **Content Posting API** (com Direct Post ligado) e peça os escopos `user.info.basic` e `video.publish`.
+2. Na plataforma, escolha **Web** (não Android) e cadastre o Redirect URI `https://bytewizart.github.io/Agenda-/` (página em `docs/`, publicada pelo GitHub Pages).
+3. No AutoPost, Configurações, TikTok, **Obter o Access Token**: preencha Client Key e Client Secret, toque em **1. Abrir login do TikTok**, entre, copie o código mostrado, cole no campo e toque em **2. Trocar código pelo token**.
+A página avisa quando o token passar de 23 horas. Enquanto o app não for auditado pelo TikTok, os posts só podem ser privados ("Só eu").
 
 ## Gerar o APK (GitHub Actions)
 

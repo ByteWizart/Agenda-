@@ -232,7 +232,21 @@
       <div class="grid">
         <label>Access Token (escopo video.publish, vale 24 h)<input id="ttAccess" type="password" autocomplete="off"></label>
       </div>
+      <div class="sub">Obter o Access Token do TikTok</div>
+      <p class="note" style="margin:0 0 10px">Use quando não tiver token ou quando ele vencer (24 h). No app do TikTok, escolha a plataforma Web e cadastre o Redirect URI abaixo.</p>
+      <div class="grid">
+        <label>Client Key<input id="tkKey" type="text" autocomplete="off"></label>
+        <label>Client Secret<input id="tkSecret" type="password" autocomplete="off"></label>
+        <label>Redirect URI<input id="tkRedirect" type="text" value="https://bytewizart.github.io/Agenda-/"></label>
+        <label>Permissões<input id="tkScope" type="text" value="user.info.basic,video.publish"></label>
+        <label style="grid-column:1/-1">Código recebido<input id="tkCode" type="text" autocomplete="off" placeholder="Cole aqui o código mostrado depois do login"></label>
+      </div>
       <div class="row" style="margin-top:12px">
+        <button id="tkOpen" type="button">1. Abrir login do TikTok</button>
+        <button id="tkExchange" type="button" class="primary">2. Trocar código pelo token</button>
+      </div>
+      <p class="note" id="tkMsg" role="status" style="margin:10px 0 0"></p>
+      <div class="row" style="margin-top:18px">
         <label class="check"><input id="reveal" type="checkbox"> Mostrar chaves</label>
       </div>
     </section>
@@ -338,10 +352,10 @@
   const APP = 'autopost-drive-tiktok';
   const CFG_KEY = 'autopost.config.v1', STATE_KEY = 'autopost.state.v2', META_KEY = 'autopost.meta.v1';
   const HIST_KEY = 'autopost.history.v1', LOG_KEY = 'autopost.log.v1', LOCK_KEY = 'autopost.lock.v1', THEME_KEY = 'autopost.theme.v1';
-  const TEXT = ['gSA','gAccess','groqKey','groqModel','ttAccess',
+  const TEXT = ['gSA','gAccess','groqKey','groqModel','ttAccess','tkKey','tkSecret','tkRedirect','tkScope',
     'ttPrivacy','srcFolder','dstFolder','errFolder','capMode','lang','nTags','fixedTags','footer','theme','retries','maxFails','maxMB'];
   const BOOL = ['useWhisper','fallbackName','ttComment','ttDuet','ttStitch','notify'];
-  const SECRET = ['gSA','gAccess','groqKey','ttAccess'];
+  const SECRET = ['gSA','gAccess','groqKey','ttAccess','tkSecret'];
   const DEFAULT_TIMES = ['09:00','11:00','15:00','19:00'];
   const DAY_NAMES = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
   const WINDOW_MS = 15 * 60 * 1000;           // posta se a aba abrir até 15 min depois do horário
@@ -1057,6 +1071,38 @@
     if (name === 'fila' && !queueCache && !busy) refreshQueue(false);
   }
 
+  // ---------- obter o token do TikTok ----------
+  const tkSay = (t, bad) => { $('tkMsg').textContent = t; $('tkMsg').style.color = bad ? 'var(--bad)' : ''; };
+  function tkOpen() {
+    const key = $('tkKey').value.trim(), red = $('tkRedirect').value.trim(), scope = $('tkScope').value.trim() || 'user.info.basic,video.publish';
+    if (!key || !red) { tkSay('Preencha o Client Key e o Redirect URI.', true); return; }
+    const state = Math.random().toString(36).slice(2);
+    const url = 'https://www.tiktok.com/v2/auth/authorize/?client_key=' + encodeURIComponent(key) + '&scope=' + encodeURIComponent(scope) +
+      '&response_type=code&redirect_uri=' + encodeURIComponent(red) + '&state=' + state;
+    save(false);
+    tkSay('Abrindo o login do TikTok. Depois de entrar, copie o código mostrado e cole no campo acima.');
+    if (NATIVE) location.href = url; else window.open(url, '_blank');
+  }
+  async function tkExchange() {
+    const key = $('tkKey').value.trim(), sec = $('tkSecret').value.trim(), red = $('tkRedirect').value.trim(), code = $('tkCode').value.trim();
+    if (!key || !sec || !red || !code) { tkSay('Preencha Client Key, Client Secret, Redirect URI e o código.', true); return; }
+    $('tkExchange').disabled = true; tkSay('Trocando o código...');
+    try {
+      const r = await fetch(proxy('https://open.tiktokapis.com/v2/oauth/token/'), {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Cache-Control': 'no-cache' },
+        body: new URLSearchParams({ client_key: key, client_secret: sec, code, grant_type: 'authorization_code', redirect_uri: red }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.access_token) throw new Error(errMsg(j, r.status) + (j.error ? ` (${typeof j.error === 'string' ? j.error : ''})` : ''));
+      $('ttAccess').value = j.access_token; $('tkCode').value = '';
+      lsSet(TT_KEY, Date.now()); save(false); checkTtAge();
+      const okScope = (j.scope || '').includes('video.publish');
+      tkSay(okScope ? 'Token salvo. Vale 24 horas.' : 'Token salvo, mas sem a permissão video.publish (recebido: ' + (j.scope || 'nenhuma') + '). Confira os produtos do app no TikTok.', !okScope);
+    } catch (e) {
+      tkSay('Não foi possível trocar o código: ' + e.message + '. O código vale poucos minutos e só funciona uma vez, gere outro se precisar.', true);
+    } finally { $('tkExchange').disabled = false; }
+  }
+
   // ---------- avisos das credenciais ----------
   function showSA() {
     let msg = 'Crie uma conta de serviço, gere a chave JSON e compartilhe as duas pastas do Drive com o e-mail dela, como Editor. A página renova o acesso sozinha, sem refresh token.';
@@ -1079,6 +1125,8 @@
     if (k === 'gSA') $(k).classList.toggle('mask', !e.target.checked); else $(k).type = e.target.checked ? 'text' : 'password';
   }));
   $('addTime').addEventListener('click', () => { times.push('12:00'); renderTimes(); autosave(); });
+  $('tkOpen').addEventListener('click', tkOpen);
+  $('tkExchange').addEventListener('click', tkExchange);
   $('toggle').addEventListener('click', () => (running ? stopScheduler() : startScheduler()));
   $('postNow').addEventListener('click', () => { save(false); runJob('manual'); });
   $('testAll').addEventListener('click', () => { save(false); testAll(); });
