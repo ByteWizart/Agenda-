@@ -246,6 +246,7 @@
         <button id="tkExchange" type="button" class="primary">2. Trocar código pelo token</button>
       </div>
       <p class="note" id="tkMsg" role="status" style="margin:10px 0 0"></p>
+      <label style="margin-top:10px">Link de login gerado (para conferir ou abrir no navegador)<input id="tkUrl" type="text" readonly></label>
       <div class="row" style="margin-top:18px">
         <label class="check"><input id="reveal" type="checkbox"> Mostrar chaves</label>
       </div>
@@ -1079,7 +1080,7 @@
     const state = Math.random().toString(36).slice(2);
     const url = 'https://www.tiktok.com/v2/auth/authorize/?client_key=' + encodeURIComponent(key) + '&scope=' + encodeURIComponent(scope) +
       '&response_type=code&redirect_uri=' + encodeURIComponent(red) + '&state=' + state;
-    save(false);
+    $('tkUrl').value = url; save(false);
     tkSay('Abrindo o login do TikTok. Depois de entrar, copie o código mostrado e cole no campo acima.');
     if (NATIVE) location.href = url; else window.open(url, '_blank');
   }
